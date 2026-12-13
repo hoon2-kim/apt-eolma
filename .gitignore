@@ -1,0 +1,4 @@
+.env
+.claude/stop-retry.json
+.claude/stop-pass.txt
+.claude/hooks/__pycache__/
