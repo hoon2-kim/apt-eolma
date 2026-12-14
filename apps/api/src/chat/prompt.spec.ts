@@ -25,6 +25,13 @@ describe('buildSystemPrompt', () => {
         }
     });
 
+    it('정수 N㎡는 N 이상 N+1 미만으로 읽고, 사용자가 준 범위를 우선한다고 적는다', () => {
+        expect(fixed).toContain('N 이상 N+1 미만');
+        expect(fixed).toContain('59㎡ → 59 이상 60 미만');
+        expect(fixed).toContain('범위를 직접 말하면 그 조건을 우선');
+        expect(fixed).not.toContain('면적만 말하면 같은 규칙');
+    });
+
     it('「작년」을 오늘 기준 전년도 1~12월로 읽으라고 적는다', () => {
         expect(fixed).toContain('작년');
         expect(fixed).toContain('전년도 1월 1일부터 12월 31일');
