@@ -6,18 +6,20 @@ import type { Database } from './schema';
 export const DB = Symbol('DB');
 
 export function createDb(connectionString: string): Kysely<Database> {
-  return new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }) });
+    return new Kysely<Database>({
+        dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
+    });
 }
 
 @Global()
 @Module({
-  providers: [{ provide: DB, useFactory: () => createDb(process.env.DATABASE_URL!) }],
-  exports: [DB],
+    providers: [{ provide: DB, useFactory: () => createDb(process.env.DATABASE_URL!) }],
+    exports: [DB],
 })
 export class DatabaseModule implements OnApplicationShutdown {
-  constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
+    constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
 
-  onApplicationShutdown() {
-    return this.db.destroy();
-  }
+    onApplicationShutdown() {
+        return this.db.destroy();
+    }
 }

@@ -1,16 +1,16 @@
 {
-  "compilerOptions": {
-    "module": "nodenext",
-    "target": "ES2023",
-    "lib": ["ES2023"],
-    "strict": true,
-    "isolatedModules": true,
-    "esModuleInterop": true,
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
-    "skipLibCheck": true,
-    "outDir": "dist",
-    "types": ["node", "jest"]
-  },
-  "include": ["src", "test"]
+    "compilerOptions": {
+        "module": "nodenext",
+        "target": "ES2023",
+        "lib": ["ES2023"],
+        "strict": true,
+        "isolatedModules": true,
+        "esModuleInterop": true,
+        "experimentalDecorators": true,
+        "emitDecoratorMetadata": true,
+        "skipLibCheck": true,
+        "outDir": "dist",
+        "types": ["node", "jest"]
+    },
+    "include": ["src", "test"]
 }

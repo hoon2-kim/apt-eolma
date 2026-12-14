@@ -1,6 +1,6 @@
 {
-  "preset": "ts-jest",
-  "testEnvironment": "node",
-  "rootDir": ".",
-  "testRegex": ".e2e-spec.ts$"
+    "preset": "ts-jest",
+    "testEnvironment": "node",
+    "rootDir": ".",
+    "testRegex": ".e2e-spec.ts$"
 }
