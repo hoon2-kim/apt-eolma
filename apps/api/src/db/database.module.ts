@@ -5,7 +5,17 @@ import type { Database } from './schema';
 
 export const DB = Symbol('DB');
 
-// pg는 bigint(bigserial id, count(*), sum(int))를 문자열로 준다. 이 데이터의 값은 2^53보다 한참 작아 number로 받는다
+/**
+ * bigint를 number로 받는다. (앱 전체, 모든 DB 연결에 적용된다)
+ *
+ * pg 드라이버는 bigint를 기본으로 문자열("384")로 준다. JS number가 bigint의 큰 값을 정확히 못 담기 때문이다.
+ * 그대로 두면 id + 1이 "11"처럼 문자열 이어 붙이기가 되고, run_sql 결과의 count(*)·sum()도 문자열이라
+ * 차트에 그릴 때 따로 변환해야 한다.
+ * 이 프로젝트의 bigint 값(id, 거래 건수, 금액 합계)은 number가 정확히 담는 범위(약 9천조)보다 한참 작아서 number로 받는다.
+ * 만에 하나 범위를 넘으면 틀린 숫자를 조용히 쓰지 않도록 오류를 낸다.
+ *
+ * numeric(avg 결과, exclusive_area)은 소수 정밀도 때문에 여전히 문자열로 온다.
+ */
 types.setTypeParser(types.builtins.INT8, (value) => {
     const parsed = Number(value);
 
@@ -16,12 +26,14 @@ types.setTypeParser(types.builtins.INT8, (value) => {
     return parsed;
 });
 
+/** 일반 계정용 Kysely 인스턴스를 만든다. 앱(DatabaseModule), 마이그레이션, 테스트가 같이 쓴다. */
 export function createDb(connectionString: string): Kysely<Database> {
     return new Kysely<Database>({
         dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
     });
 }
 
+/** 앱 어디서든 @Inject(DB)로 DB를 받을 수 있게 하는 Nest 모듈. 앱이 꺼질 때 연결을 닫는다. */
 @Global()
 @Module({
     providers: [{ provide: DB, useFactory: () => createDb(process.env.DATABASE_URL!) }],
