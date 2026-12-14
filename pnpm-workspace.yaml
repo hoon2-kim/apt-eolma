@@ -3,3 +3,5 @@ packages:
 allowBuilds:
   esbuild: true
   '@parcel/watcher': false
+# Node 24.9 미만에서는 Jest가 ESM 전용 패키지(Nest 12, Kysely 0.29)를 불러오지 못한다
+engineStrict: true

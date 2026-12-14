@@ -8,7 +8,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         .addColumn('sgg_name', 'text', (c) => c.notNull())
         .addColumn('umd_name', 'text', (c) => c.notNull())
         .addColumn('apt_name', 'text', (c) => c.notNull())
-        .addColumn('exclusive_area', 'numeric(7, 2)', (c) => c.notNull())
+        .addColumn('exclusive_area', 'numeric', (c) => c.notNull())
         .addColumn('floor', 'integer', (c) => c.notNull())
         .addColumn('deal_amount', 'integer', (c) => c.notNull())
         .addColumn('deal_date', 'date', (c) => c.notNull())
