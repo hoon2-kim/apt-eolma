@@ -42,6 +42,13 @@ describe('TradeQueryRepository', () => {
         expect(rows[999]).toEqual({ n: 501 });
     });
 
+    it('결과 컬럼명이 겹치면 값이 덮어써지지 않게 별칭을 고치라는 오류를 던진다', async () => {
+        await expect(repo.run('select 1 as value, 2 as value')).rejects.toThrow(
+            /컬럼명이 겹칩니다: value/,
+        );
+        await expect(repo.run('select 1, 2')).rejects.toThrow(/\?column\?/);
+    });
+
     it('SQL 오류는 그대로 던지고 다음 조회는 정상으로 된다', async () => {
         await expect(repo.run('select no_such_column from apt_trade')).rejects.toThrow(
             /no_such_column/,

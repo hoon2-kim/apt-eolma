@@ -28,7 +28,7 @@ export class TradeQueryRepository {
      *   예) select * from (select ... limit 1) s cross join ...  ← "LIMIT 있음"으로 보이지만 바깥 결과는 수십만 행
      *   커서는 SQL을 건드리지 않고 "최종 결과에서 앞의 1000행만" 꺼낸다. ORDER BY 순서도 그대로 유지된다.
      *
-     * SQL 오류(없는 컬럼 등)는 그대로 던진다. 부르는 쪽(ChatService)이 그 메시지를 LLM에 돌려줘 고치게 한다.
+     * SQL 오류(없는 컬럼 등)와 결과 컬럼명 중복은 오류로 던진다. 부르는 쪽(ChatService)이 그 메시지를 LLM에 돌려줘 고치게 한다.
      */
     async run(sql: string): Promise<QueryResult> {
         const client = await this.pool.connect();
@@ -39,6 +39,17 @@ export class TradeQueryRepository {
 
             const result = await client.query(`fetch ${MAX_ROWS} from c`);
             const columns = result.fields.map((field) => field.name);
+
+            // 행은 { 컬럼명: 값 } 객체라서 이름이 겹치면 뒤의 값이 앞의 값을 덮어써 조용히 사라진다.
+            // 예) select 1 as value, 2 as value → { value: 2 }. 별칭 없는 식 두 개(select 1, 2)도 둘 다 "?column?"이다.
+            // 틀린 결과로 답하지 않도록 오류를 던진다. 이 메시지가 LLM에 돌아가 별칭을 고치게 된다.
+            const duplicated = columns.filter((name, index) => columns.indexOf(name) !== index);
+            if (duplicated.length > 0) {
+                const names = [...new Set(duplicated)].join(', ');
+                throw new Error(
+                    `결과 컬럼명이 겹칩니다: ${names}. 컬럼마다 서로 다른 별칭(AS)을 붙여 주세요.`,
+                );
+            }
 
             return { columns, rows: result.rows };
         } finally {

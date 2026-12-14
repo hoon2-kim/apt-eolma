@@ -18,6 +18,22 @@ describe('SqlGuard', () => {
         ['generate_series 같은 일반 함수', 'select g from generate_series(1, 3) g'],
         ['문자열 속 세미콜론', "select * from apt_trade where apt_name = 'x;y'"],
         ['문자열 속 금지어', "select * from apt_trade where apt_name like '%update%'"],
+        [
+            '다른 테이블과 이름이 같은 CTE',
+            'with message as (select * from apt_trade) select * from message',
+        ],
+        [
+            '자기 자신을 부르는 RECURSIVE CTE',
+            'with recursive r as (select 1 as n union all select n + 1 from r where n < 3) select * from r',
+        ],
+        [
+            '앞에서 정의한 CTE를 뒤 CTE에서 참조',
+            'with a as (select * from apt_trade), b as (select * from a) select * from b',
+        ],
+        [
+            'UNION 양쪽에서 CTE 참조',
+            'with a as (select id from apt_trade) select id from a union select id from a',
+        ],
     ])('%s 단일 조회 문은 통과시킨다', async (_name, sqlText) => {
         await expect(guard.check(sqlText)).resolves.toEqual(expect.any(String));
     });
@@ -54,6 +70,18 @@ describe('SqlGuard', () => {
         ['JOIN한 다른 테이블', 'select * from apt_trade a join conversation c on true'],
         ['쉼표로 나열한 다른 테이블', 'select * from apt_trade a, message m'],
         ['다른 스키마의 apt_trade', 'select * from other.apt_trade'],
+        [
+            '서브쿼리 안의 CTE 이름을 밖에서 쓴 진짜 테이블',
+            'select * from message, (with message as (select 1) select * from message) x',
+        ],
+        [
+            '자기 정의 안에서 쓴 같은 이름(RECURSIVE 아님)',
+            'with message as (select * from message) select * from message',
+        ],
+        [
+            '뒤에 정의된 CTE를 앞 CTE에서 참조',
+            'with a as (select * from b), b as (select * from apt_trade) select * from a',
+        ],
         ['pg_ 함수', 'select pg_sleep(10) from apt_trade'],
         [
             '문자열 속 SQL을 실행하는 함수',
