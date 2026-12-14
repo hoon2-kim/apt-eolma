@@ -53,10 +53,11 @@
 apt-eolma/
 ├─ package.json · pnpm-workspace.yaml   # pnpm workspace (apps/*)
 ├─ docker-compose.yml                   # postgres:16 (+ pgvector 이미지, ②에서 사용)
-├─ check.sh · check-file.sh · .env.example
+├─ check.sh · check-file.sh
 ├─ docs/SPEC.md · docs/TASKS.md
 └─ apps/
    ├─ api/                              # NestJS (①②)
+   │  ├─ .env.example                   # 복사해 .env로(gitignore됨)
    │  ├─ src/
    │  │  ├─ main.ts · app.module.ts
    │  │  ├─ db/          database.module.ts · schema.ts(Kysely 타입) · migrations/
@@ -95,7 +96,7 @@ apt-eolma/
 | 프론트(③) | Next.js + Recharts | 사용자 선택 |
 | 테스트 | Jest(Nest 기본) + supertest. e2e는 docker의 테스트 DB, LLM·국토부는 가짜 | 실제 API 비용 0원, 결과가 매번 같음 |
 | 패키지 관리 | pnpm workspace | `apps/api`, `apps/web`을 한 레포에서 관리 |
-| 비밀값 | `.env`(gitignore됨): `ANTHROPIC_API_KEY`, `MOLIT_API_KEY`, `DATABASE_URL`, `DATABASE_READONLY_URL`, `LLM_MODEL`, `LLM_EFFORT` | `.env.example`에 키 이름만 둠 |
+| 비밀값 | `apps/api/.env`(gitignore됨): `ANTHROPIC_API_KEY`, `MOLIT_API_KEY`, `DATABASE_URL`, `DATABASE_READONLY_URL`, `LLM_MODEL`, `LLM_EFFORT` | `.env.example`에 키 이름만 둠 |
 
 ## 결정 기록 (인터뷰)
 | 질문 | 답 |
