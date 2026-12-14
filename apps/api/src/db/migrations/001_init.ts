@@ -11,7 +11,7 @@ import { Kysely, sql } from 'kysely';
 
 export async function up(db: Kysely<unknown>): Promise<void> {
     // 아파트 매매 실거래 1건 = 1행. 국토부 API에서 적재한다(ingest 명령).
-    // 원천에 거래 고유번호가 없어 유일 키를 두지 않는다. 대신 "구·월 단위로 지우고 다시 넣기"로 중복을 막는다(R1).
+    // 원천에 거래 고유번호가 없어 유일 키를 두지 않는다. 대신 "구·월 단위로 지우고 다시 넣기"로 중복을 막는다.
     await db.schema
         .createTable('apt_trade')
         .addColumn('id', 'bigserial', (c) => c.primaryKey())
@@ -47,7 +47,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
         .execute();
 
-    // 대화 안의 질문(user)·답변(assistant) 한 줄씩. 답변에는 실행한 SQL과 토큰 사용량을 남긴다(비용 추적, R11).
+    // 대화 안의 질문(user)·답변(assistant) 한 줄씩. 답변에는 실행한 SQL과 토큰 사용량을 남긴다(비용 추적).
     // 조회 결과 행은 저장하지 않는다(용량이 크고, 다시 실행하면 되므로)
     await db.schema
         .createTable('message')
@@ -65,7 +65,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
         .execute();
 
-    // "이 대화의 최근 메시지 N개" 조회용(R4 대화 이력)
+    // "이 대화의 최근 메시지 N개" 조회용(대화 이력)
     await db.schema
         .createIndex('message_conversation_id_id')
         .on('message')

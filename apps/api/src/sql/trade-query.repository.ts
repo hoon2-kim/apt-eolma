@@ -1,5 +1,5 @@
 /**
- * run_sql 실행기: SqlGuard를 통과한 SQL을 실제 DB에서 실행하고 결과를 돌려준다. (SPEC R7)
+ * run_sql 실행기: SqlGuard를 통과한 SQL을 실제 DB에서 실행하고 결과를 돌려준다.
  *
  * 안전장치 세 겹(가드를 빠져나간 SQL이 있어도 여기서 막힌다):
  *   1. 읽기 전용 계정(apt_reader)의 연결만 받는다 → apt_trade 조회 권한밖에 없어 쓰기·다른 테이블은 DB가 거부
@@ -14,7 +14,7 @@ import type { Pool } from 'pg';
 export const MAX_ROWS = 1000;
 
 export interface QueryResult {
-    /** 결과가 0행이어도 컬럼명은 알 수 있게 따로 준다. 차트 x·y 컬럼 확인(R6)에 쓴다. */
+    /** 결과가 0행이어도 컬럼명은 알 수 있게 따로 준다. 차트 x·y 컬럼 확인에 쓴다. */
     columns: string[];
     rows: Record<string, unknown>[];
 }

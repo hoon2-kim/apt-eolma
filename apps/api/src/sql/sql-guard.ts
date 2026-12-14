@@ -1,8 +1,8 @@
 /**
- * SQL 가드: LLM이 만든 SQL을 "실행하기 전에" 검사한다. (SPEC R7)
+ * SQL 가드: LLM이 만든 SQL을 "실행하기 전에" 검사한다.
  *
  * 흐름: LLM이 run_sql 도구로 SQL을 보냄 → SqlGuard.check() → 통과하면 TradeQueryRepository.run()이 실행
- *       거부되면 SqlGuardError의 메시지가 LLM에 그대로 돌아가고, LLM이 그걸 읽고 SQL을 고쳐 다시 보낸다(R8).
+ *       거부되면 SqlGuardError의 메시지가 LLM에 그대로 돌아가고, LLM이 그걸 읽고 SQL을 고쳐 다시 보낸다.
  *       그래서 오류 메시지는 LLM이 알아듣기 쉬운 한국어 문장으로 쓴다.
  *
  * 허용하는 것: apt_trade 테이블(또는 WITH로 만든 임시 이름)만 읽는 SELECT 문 하나.
