@@ -1,0 +1,63 @@
+import { buildSystemPrompt } from './prompt';
+
+describe('buildSystemPrompt', () => {
+    // 2026-03-05 09:00 KST
+    const today = new Date('2026-03-05T00:00:00Z');
+
+    const blocks = buildSystemPrompt(today);
+    const fixed = blocks[0].text;
+    const dated = blocks[blocks.length - 1].text;
+
+    it('고정 부분과 날짜 부분, 두 블록으로 나눈다', () => {
+        expect(blocks).toHaveLength(2);
+    });
+
+    it.each([
+        ['마용성', ['마포구', '용산구', '성동구']],
+        ['강남3구', ['강남구', '서초구', '송파구']],
+        ['노도강', ['노원구', '도봉구', '강북구']],
+        ['국평', ['84', '85']],
+    ])('별칭 %s의 뜻을 고정 부분에 적는다', (alias, words) => {
+        expect(fixed).toContain(alias);
+
+        for (const word of words) {
+            expect(fixed).toContain(word);
+        }
+    });
+
+    it('「작년」을 오늘 기준 전년도 1~12월로 읽으라고 적는다', () => {
+        expect(fixed).toContain('작년');
+        expect(fixed).toContain('전년도 1월 1일부터 12월 31일');
+    });
+
+    it('상승률 기본값을 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가 비교로 적는다', () => {
+        expect(fixed).toContain('최근 12개월');
+        expect(fixed).toContain('직전 12개월');
+        expect(fixed).toContain('㎡당 평균 거래가');
+    });
+
+    it('답변에 계산 기준을 적으라고 한다', () => {
+        expect(fixed).toContain('계산 기준');
+    });
+
+    it('상승률을 단정하지 말고 거래 사례 기준 ㎡당 평균가 변화로 표현하게 한다', () => {
+        expect(fixed).toContain('집값이 가장 오른 곳');
+        expect(fixed).toContain('이 기간 거래 사례 기준 ㎡당 평균가 변화');
+    });
+
+    it('오늘 날짜는 마지막 블록에만 넣는다(고정 부분은 날짜와 무관하게 같다)', () => {
+        expect(dated).toContain('2026-03-05');
+        expect(fixed).not.toContain('2026');
+
+        const otherDay = buildSystemPrompt(new Date('2027-11-30T00:00:00Z'));
+
+        expect(otherDay[0].text).toBe(fixed);
+    });
+
+    it('날짜는 한국 시간 기준이다(UTC로는 전날 밤)', () => {
+        // UTC 2026-12-31 15:30 = KST 2027-01-01 00:30
+        const newYear = buildSystemPrompt(new Date('2026-12-31T15:30:00Z'));
+
+        expect(newYear[1].text).toContain('2027-01-01');
+    });
+});

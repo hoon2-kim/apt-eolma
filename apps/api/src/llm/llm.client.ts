@@ -1,0 +1,82 @@
+/**
+ * LLM 호출 창구.
+ *
+ * ChatService는 LlmClient 인터페이스만 안다. 운영에서는 ClaudeLlmClient(실제 Claude API),
+ * 테스트에서는 가짜 구현을 끼운다. 그래서 자동 테스트는 API 비용 없이, 매번 같은 결과로 돈다.
+ *
+ * ChatService가 넘기는 것은 system(프롬프트)과 messages(대화)뿐이다.
+ * 모델, 도구 정의, 답변 형식, effort처럼 요청마다 같은 설정은 여기서 붙인다.
+ * 한 요청에 들어가는 설정:
+ *   - tools: run_sql 하나, strict: true(입력이 스키마와 정확히 맞게 보장. sql 키가 빠질 일이 없다)
+ *   - tool_choice: auto + disable_parallel_tool_use(응답 하나에 도구 호출은 최대 1개.
+ *     ChatService가 "run_sql 최대 3번"을 세기 쉽게 하려고)
+ *   - output_config.format: 최종 답변 JSON 스키마(answer.schema.ts)
+ *   - output_config.effort: 생각을 얼마나 깊게 할지. 낮출수록 싸고 빠르다(LLM_EFFORT)
+ *
+ * thinking은 넣지 않는다. 현재 모델(Haiku 5.5 등)은 넣지 않으면 adaptive로 알아서 생각한다.
+ * API 오류(연결 실패·5xx·429)는 SDK가 2번 재시도한 뒤 예외로 던진다. 잡는 건 호출하는 쪽 몫이다.
+ */
+import type Anthropic from '@anthropic-ai/sdk';
+
+import { ANSWER_SCHEMA } from '../chat/answer.schema';
+
+export const RUN_SQL_TOOL_NAME = 'run_sql';
+
+export type LlmEffort = NonNullable<Anthropic.OutputConfig['effort']>;
+
+export interface LlmRequest {
+    system: Anthropic.TextBlockParam[];
+    messages: Anthropic.MessageParam[];
+}
+
+export interface LlmClient {
+    create(request: LlmRequest): Promise<Anthropic.Message>;
+}
+
+export interface ClaudeLlmOptions {
+    model: string;
+    effort: LlmEffort;
+}
+
+// 답변 JSON과 생각을 합쳐도 넉넉한 크기. 넘치면 stop_reason이 max_tokens로 온다
+const MAX_TOKENS = 16000;
+
+const RUN_SQL_TOOL: Anthropic.Tool = {
+    name: RUN_SQL_TOOL_NAME,
+    description:
+        'apt_trade 테이블에 PostgreSQL SELECT 문 하나를 실행하고 결과 컬럼과 행(최대 1000행)을 돌려준다. ' +
+        '실패하면 오류 메시지를 돌려주니 고쳐서 다시 부른다.',
+    strict: true,
+    input_schema: {
+        type: 'object',
+        properties: {
+            sql: { type: 'string', description: '실행할 SELECT 또는 WITH 문 하나' },
+        },
+        required: ['sql'],
+        additionalProperties: false,
+    },
+};
+
+export class ClaudeLlmClient implements LlmClient {
+    constructor(
+        private readonly sdk: Anthropic,
+        private readonly options: ClaudeLlmOptions,
+    ) {}
+
+    create(request: LlmRequest): Promise<Anthropic.Message> {
+        return this.sdk.messages.create({
+            model: this.options.model,
+            max_tokens: MAX_TOKENS,
+            system: request.system,
+            messages: request.messages,
+
+            tools: [RUN_SQL_TOOL],
+            tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+
+            output_config: {
+                effort: this.options.effort,
+                format: { type: 'json_schema', schema: ANSWER_SCHEMA },
+            },
+        });
+    }
+}
