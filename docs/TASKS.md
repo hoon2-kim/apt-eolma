@@ -39,6 +39,7 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 - [x] T5b R1 응답→행 변환(`IngestService`의 변환 함수) — 끝 조건: 단위 테스트(금액 `"82,500"` → `82500`, 해제 거래(`cdealType`이 `O`) 제외, 연·월·일 필드 → `deal_date` `YYYY-MM-DD`, 전용면적은 반올림하지 않은 문자열 그대로, 구 코드 → 구 이름) 통과, `./check.sh` 통과
   - 메모: 필드명은 T5a에서 확인한 실제 응답을 따른다.
   - 메모: 변환은 `ingest.service.ts`의 `toTradeRows()`(순수 함수)와 서울 25개구 표 `SEOUL_DISTRICTS`에 두었다. 숫자가 아닌 금액·서울 밖 구 코드는 조용히 넣지 않고 던진다(T5c에서 그 구·월 실패로 처리). 녹화 밖에서 받은 마포구 2025-11 전체 96건도 90건(해제 6건 제외)으로 문제없이 바뀌었다.
-- [ ] T5c R1 전체 페이지 수집과 구·월 교체(`TradeRepository`, `IngestService`, `ingest` 명령) — 끝 조건: 가짜 `MolitClient` e2e(페이지 크기 10 주입, 3페이지 25건 전부 적재 / 2회 실행 시 행 수 동일 / 같은 값 거래 2건 보존 / 해제 응답으로 재적재하면 그 행 제외 / 2페이지 실패 시 그 구·월 행 그대로 + 실패 목록 출력 + exit 1) 통과, `./check.sh` 통과
+- [x] T5c R1 전체 페이지 수집과 구·월 교체(`TradeRepository`, `IngestService`, `ingest` 명령) — 끝 조건: 가짜 `MolitClient` e2e(페이지 크기 10 주입, 3페이지 25건 전부 적재 / 2회 실행 시 행 수 동일 / 같은 값 거래 2건 보존 / 해제 응답으로 재적재하면 그 행 제외 / 2페이지 실패 시 그 구·월 행 그대로 + 실패 목록 출력 + exit 1) 통과, `./check.sh` 통과
   - 메모: 실제 데이터 전체 적재와 그 데이터로 실제 Claude에 묻는 확인은 T6에서 한다.
+  - 메모: 명령은 `src/ingest/ingest.command.ts`(`pnpm --filter api ingest --from YYYY-MM --to YYYY-MM`). e2e는 `runIngest(args, { db, molit, pageSize, log })`를 가짜 국토부 클라이언트로 불러 exit code를 받는다. 받은 건수가 `totalCount`보다 적으면(중간 페이지가 비어 오면) 일부만으로 교체하지 않게 실패로 본다(SPEC에 없던 검사, e2e 추가). 요청은 구·월마다 차례로 보낸다. 개발 DB에 실제 2023-01 한 달을 적재해 명령을 확인했다. 주의: 적재는 구·월의 모든 행을 바꾸므로 샘플 데이터 기간(2024-12~2026-11)을 실제로 적재하면 그 구·월의 샘플 행도 지워진다.
 - [ ] T6 README와 실제 데이터 확인 — 끝 조건: `apps/api/README.md`에 실행 방법(docker compose, 마이그레이션, 샘플 데이터, ingest, 서버 실행)과 시나리오 4개 curl 예시가 있음. 실제 적재 데이터로 시나리오 4개를 실제 Claude에 물어 결과를 README에 기록. `./check.sh` 통과

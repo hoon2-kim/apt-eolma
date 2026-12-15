@@ -1,9 +1,14 @@
 /**
- * 실거래가 적재 규칙. 국토부 응답 항목을 apt_trade 행으로 바꾼다.
+ * 실거래가 적재 규칙. 구·월 하나의 모든 페이지를 받아 apt_trade 행으로 바꾼 뒤 그 구·월을 통째로 교체한다.
  *
- * 부르는 쪽: 적재 명령(ingest). MolitClient가 받아 온 항목을 여기서 행으로 바꾼 뒤 저장한다.
+ * 부르는 쪽: 적재 명령(ingest.command.ts). 명령이 기간을 월 목록으로 풀어 넘기면 25개구 × 각 월을 차례로 처리한다.
  *
- * 규칙과 이유:
+ * 수집 규칙:
+ * - 첫 페이지의 totalCount를 보고 남은 페이지를 모두 받는다. 페이지 크기는 주입한다(기본 1000, 테스트는 10).
+ * - 한 페이지라도 실패하면(네트워크·국토부 오류·변환 오류) 그 구·월은 저장하지 않는다. 기존 행이 그대로 남는다.
+ *   일부 페이지만으로 교체하면 거래가 사라진 것처럼 보이기 때문이다. 다른 구·월은 계속 진행하고 실패 목록으로 돌려준다.
+ *
+ * 변환 규칙과 이유:
  * - 해제 거래(cdealType이 "O")는 넣지 않는다. 계약 뒤 취소된 거래라 시세에 넣으면 안 된다.
  *   이미 넣은 거래가 나중에 해제로 오면, 구·월 단위로 다시 적재할 때 이 규칙 때문에 빠진다.
  * - 금액 "82,500"(만원)은 쉼표·공백을 지우고 정수 82500으로 저장한다. 숫자가 아니면 던진다
@@ -16,7 +21,8 @@
 import type { Selectable } from 'kysely';
 
 import type { AptTradeTable } from '../db/schema';
-import type { MolitItem } from './molit.client';
+import type { MolitClient, MolitItem } from './molit.client';
+import type { TradeRepository } from './trade.repository';
 
 /** apt_trade에 넣을 행(id는 DB가 매긴다). */
 export type TradeRow = Omit<Selectable<AptTradeTable>, 'id'>;
@@ -51,6 +57,74 @@ export const SEOUL_DISTRICTS: Record<string, string> = {
 };
 
 const CANCELLED = 'O';
+
+/** 국토부 API가 한 번에 주는 최대 행 수. 구·월 하나가 대부분 한 페이지로 끝난다. */
+const DEFAULT_PAGE_SIZE = 1000;
+
+export interface IngestFailure {
+    sggCode: string;
+    sggName: string;
+    yearMonth: string; // 'YYYY-MM'
+    reason: string;
+}
+
+export class IngestService {
+    constructor(
+        private readonly molit: MolitClient,
+        private readonly trades: TradeRepository,
+        private readonly pageSize = DEFAULT_PAGE_SIZE,
+        private readonly log: (line: string) => void = console.log,
+    ) {}
+
+    /** months는 'YYYY-MM' 목록. 실패한 구·월 목록을 돌려준다(비었으면 모두 성공). */
+    async ingest(months: string[]): Promise<IngestFailure[]> {
+        const failures: IngestFailure[] = [];
+
+        for (const yearMonth of months) {
+            for (const [sggCode, sggName] of Object.entries(SEOUL_DISTRICTS)) {
+                try {
+                    const count = await this.ingestOne(sggCode, yearMonth);
+                    this.log(`${sggName}(${sggCode}) ${yearMonth}: ${count}건`);
+                } catch (error) {
+                    const reason = error instanceof Error ? error.message : String(error);
+                    this.log(`${sggName}(${sggCode}) ${yearMonth}: 실패 — ${reason}`);
+                    failures.push({ sggCode, sggName, yearMonth, reason });
+                }
+            }
+        }
+
+        return failures;
+    }
+
+    private async ingestOne(sggCode: string, yearMonth: string): Promise<number> {
+        const items = await this.fetchAllPages(sggCode, yearMonth.replace('-', ''));
+        const rows = toTradeRows(items);
+
+        await this.trades.replaceMonth(sggCode, yearMonth, rows);
+
+        return rows.length;
+    }
+
+    private async fetchAllPages(sggCode: string, dealYmd: string): Promise<MolitItem[]> {
+        const request = { sggCode, yearMonth: dealYmd, numOfRows: this.pageSize };
+
+        const first = await this.molit.fetchPage({ ...request, pageNo: 1 });
+        const items = [...first.items];
+        const lastPage = Math.ceil(first.totalCount / this.pageSize);
+
+        for (let pageNo = 2; pageNo <= lastPage; pageNo++) {
+            const page = await this.molit.fetchPage({ ...request, pageNo });
+            items.push(...page.items);
+        }
+
+        // 중간 페이지가 비어 오면 일부만으로 교체하게 되므로 실패로 본다
+        if (items.length < first.totalCount) {
+            throw new Error(`받은 건수 ${items.length}가 totalCount ${first.totalCount}보다 적음`);
+        }
+
+        return items;
+    }
+}
 
 export function toTradeRows(items: MolitItem[]): TradeRow[] {
     const kept = items.filter((item) => item.cdealType.trim() !== CANCELLED);
