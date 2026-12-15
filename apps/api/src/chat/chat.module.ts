@@ -1,0 +1,53 @@
+/**
+ * 질문 처리에 필요한 것들을 묶는 Nest 모듈. AppModule이 불러온다.
+ *
+ * 두 프로바이더는 환경변수로 만든다:
+ *   READONLY_POOL  DATABASE_READONLY_URL(apt_reader 계정) 연결. run_sql은 이 연결로만 실행한다.
+ *                  일반 계정(DATABASE_URL)으로 바꾸면 DB 쪽 읽기 전용 방어가 사라진다.
+ *   LLM_CLIENT     실제 Claude. ANTHROPIC_API_KEY·LLM_MODEL·LLM_EFFORT를 읽는다. e2e는 가짜로 바꿔 끼운다.
+ */
+import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import Anthropic from '@anthropic-ai/sdk';
+import { Pool } from 'pg';
+
+import { ConversationRepository } from '../conversation/conversation.repository';
+import { ClaudeLlmClient, LLM_CLIENT, type LlmEffort } from '../llm/llm.client';
+import { SqlGuard } from '../sql/sql-guard';
+import { TradeQueryRepository } from '../sql/trade-query.repository';
+import { ChatController } from './chat.controller';
+import { ChatService } from './chat.service';
+
+const READONLY_POOL = Symbol('READONLY_POOL');
+
+function createClaudeLlmClient(): ClaudeLlmClient {
+    const model = process.env.LLM_MODEL ?? 'claude-haiku-5-5';
+    const effort = (process.env.LLM_EFFORT ?? 'medium') as LlmEffort;
+
+    return new ClaudeLlmClient(new Anthropic(), { model, effort });
+}
+
+@Module({
+    controllers: [ChatController],
+    providers: [
+        ChatService,
+        ConversationRepository,
+        SqlGuard,
+        {
+            provide: READONLY_POOL,
+            useFactory: () => new Pool({ connectionString: process.env.DATABASE_READONLY_URL }),
+        },
+        {
+            provide: TradeQueryRepository,
+            inject: [READONLY_POOL],
+            useFactory: (pool: Pool) => new TradeQueryRepository(pool),
+        },
+        { provide: LLM_CLIENT, useFactory: createClaudeLlmClient },
+    ],
+})
+export class ChatModule implements OnApplicationShutdown {
+    constructor(@Inject(READONLY_POOL) private readonly readonlyPool: Pool) {}
+
+    onApplicationShutdown() {
+        return this.readonlyPool.end();
+    }
+}

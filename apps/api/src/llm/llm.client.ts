@@ -22,6 +22,9 @@ import { ANSWER_SCHEMA } from '../chat/answer.schema';
 
 export const RUN_SQL_TOOL_NAME = 'run_sql';
 
+/** Nest 주입 토큰. ChatService는 @Inject(LLM_CLIENT)로 받고, e2e는 이 토큰을 가짜로 바꿔 끼운다. */
+export const LLM_CLIENT = Symbol('LLM_CLIENT');
+
 export type LlmEffort = NonNullable<Anthropic.OutputConfig['effort']>;
 
 export interface LlmRequest {

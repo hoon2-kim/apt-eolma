@@ -1,0 +1,71 @@
+/**
+ * 테스트용 가짜 LLM: 미리 정해 둔 응답을 순서대로 돌려준다.
+ *
+ * e2e에서 LLM_CLIENT 프로바이더를 이걸로 바꿔 끼운다. 실제 Claude를 부르지 않으니 비용이 0원이고
+ * 결과가 매번 같다. 받은 요청은 requests에 복사해 두어서 "두 번째 호출에 tool_result가 붙었나"를 확인할 수 있다.
+ *
+ * 응답은 toolUse()·finalAnswer()로 만든다. Claude 응답 중 ChatService가 읽는 필드만 채운다.
+ */
+import type Anthropic from '@anthropic-ai/sdk';
+
+import type { Answer } from '../../src/chat/answer.schema';
+import type { LlmClient, LlmRequest } from '../../src/llm/llm.client';
+
+export class ScriptedLlmClient implements LlmClient {
+    readonly requests: LlmRequest[] = [];
+    private responses: Anthropic.Message[] = [];
+
+    script(...responses: Anthropic.Message[]): void {
+        this.responses = [...responses];
+        this.requests.length = 0;
+    }
+
+    create(request: LlmRequest): Promise<Anthropic.Message> {
+        // ChatService가 같은 배열에 이어 붙이므로, 호출 시점의 모습을 복사해 둔다
+        this.requests.push(structuredClone(request));
+
+        const next = this.responses.shift();
+        if (!next) {
+            throw new Error('준비한 가짜 응답을 다 썼습니다');
+        }
+
+        return Promise.resolve(next);
+    }
+}
+
+const USAGE = {
+    input_tokens: 100,
+    output_tokens: 20,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+};
+
+function message(
+    content: unknown[],
+    stopReason: Anthropic.Message['stop_reason'],
+): Anthropic.Message {
+    const fake = {
+        id: 'msg_fake',
+        type: 'message',
+        role: 'assistant',
+        model: 'fake',
+        content,
+        stop_reason: stopReason,
+        stop_sequence: null,
+        usage: USAGE,
+    };
+
+    return fake as unknown as Anthropic.Message;
+}
+
+export function toolUse(sql: string, id = 'toolu_1'): Anthropic.Message {
+    const block = { type: 'tool_use', id, name: 'run_sql', input: { sql } };
+
+    return message([block], 'tool_use');
+}
+
+export function finalAnswer(answer: Answer): Anthropic.Message {
+    const block = { type: 'text', text: JSON.stringify(answer) };
+
+    return message([block], 'end_turn');
+}

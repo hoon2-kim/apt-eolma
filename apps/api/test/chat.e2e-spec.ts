@@ -1,0 +1,203 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { Kysely, sql } from 'kysely';
+import request from 'supertest';
+
+import { AppModule } from '../src/app.module';
+import { createDb } from '../src/db/database.module';
+import { migrateToLatest } from '../src/db/migrate';
+import type { Database } from '../src/db/schema';
+import { LLM_CLIENT } from '../src/llm/llm.client';
+import { ScriptedLlmClient, finalAnswer, toolUse } from './fakes/scripted-llm.client';
+
+const MONTHLY_SQL =
+    "select to_char(deal_date, 'YYYY-MM') as month, count(*) as trade_count " +
+    "from apt_trade where sgg_name = '강남구' group by 1 order by 1";
+
+describe('대화 API', () => {
+    let app: INestApplication;
+    let db: Kysely<Database>;
+    const llm = new ScriptedLlmClient();
+
+    beforeAll(async () => {
+        db = createDb(process.env.DATABASE_URL!);
+        await migrateToLatest(db);
+
+        const seedSql = readFileSync(join(__dirname, '../src/db/seed.sql'), 'utf8');
+        await sql.raw(seedSql).execute(db);
+
+        const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+            .overrideProvider(LLM_CLIENT)
+            .useValue(llm)
+            .compile();
+
+        app = moduleRef.createNestApplication();
+        await app.init();
+    });
+
+    afterAll(async () => {
+        await app.close();
+        await db.destroy();
+    });
+
+    async function countRows(table: 'conversation' | 'message'): Promise<number> {
+        const { count } = await db
+            .selectFrom(table)
+            .select((eb) => eb.fn.countAll<number>().as('count'))
+            .executeTakeFirstOrThrow();
+
+        return count;
+    }
+
+    async function newConversation(): Promise<string> {
+        const res = await request(app.getHttpServer()).post('/conversations').expect(201);
+
+        return (res.body as { id: string }).id;
+    }
+
+    describe('POST /conversations', () => {
+        it('201과 uuid를 주고 conversation 행이 1개 늘어난다', async () => {
+            const before = await countRows('conversation');
+
+            const res = await request(app.getHttpServer()).post('/conversations').expect(201);
+
+            expect(res.body).toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+            expect(await countRows('conversation')).toBe(before + 1);
+        });
+    });
+
+    describe('POST /conversations/:id/messages', () => {
+        it('run_sql 결과로 답하고 201 + sql·rows·chart를 주며 user·assistant 메시지를 저장한다', async () => {
+            const id = await newConversation();
+            llm.script(
+                toolUse(MONTHLY_SQL),
+                finalAnswer({
+                    answer: '강남구 월별 거래량입니다.',
+                    chart: { type: 'line', x: 'month', y: 'trade_count' },
+                }),
+            );
+
+            const res = await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send({ question: '강남구 월별 거래량 추이 보여줘' })
+                .expect(201);
+
+            expect(res.body).toMatchObject({
+                answer: '강남구 월별 거래량입니다.',
+                sql: MONTHLY_SQL,
+                columns: ['month', 'trade_count'],
+                chart: { type: 'line', x: 'month', y: 'trade_count' },
+                usage: {
+                    input_tokens: 200,
+                    output_tokens: 40,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+            });
+            expect(res.body.rows.length).toBeGreaterThan(0);
+            expect(res.body.rows[0]).toEqual({
+                month: expect.any(String),
+                trade_count: expect.any(Number),
+            });
+
+            // 두 번째 LLM 호출에는 첫 응답(tool_use)과 그 실행 결과(tool_result)가 붙어 간다
+            expect(llm.requests).toHaveLength(2);
+            const [, toolResultTurn] = llm.requests[1].messages.slice(1);
+            expect(toolResultTurn).toMatchObject({
+                role: 'user',
+                content: [{ type: 'tool_result', tool_use_id: 'toolu_1' }],
+            });
+
+            const saved = await db
+                .selectFrom('message')
+                .selectAll()
+                .where('conversation_id', '=', id)
+                .orderBy('id')
+                .execute();
+
+            expect(saved).toHaveLength(2);
+            expect(saved[0]).toMatchObject({
+                role: 'user',
+                content: '강남구 월별 거래량 추이 보여줘',
+                sql: null,
+            });
+            expect(saved[1]).toMatchObject({
+                role: 'assistant',
+                content: '강남구 월별 거래량입니다.',
+                sql: MONTHLY_SQL,
+                input_tokens: 200,
+                output_tokens: 40,
+            });
+        });
+
+        it('차트 컬럼이 결과에 없으면 chart를 null로 바꿔 준다', async () => {
+            const id = await newConversation();
+            llm.script(
+                toolUse(MONTHLY_SQL),
+                finalAnswer({ answer: '추이입니다.', chart: { type: 'line', x: 'ym', y: 'cnt' } }),
+            );
+
+            const res = await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send({ question: '강남구 월별 거래량 추이 보여줘' })
+                .expect(201);
+
+            expect(res.body.chart).toBeNull();
+        });
+
+        it.each([
+            ['question이 없으면', {}],
+            ['question이 공백뿐이면', { question: '   ' }],
+            ['question이 문자열이 아니면', { question: 123 }],
+            ['question이 500자를 넘으면', { question: '가'.repeat(501) }],
+        ])('%s 400이고 message 행 수는 그대로다', async (_name, body) => {
+            const id = await newConversation();
+            const before = await countRows('message');
+
+            const res = await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send(body)
+                .expect(400);
+
+            expect(res.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+            expect(await countRows('message')).toBe(before);
+        });
+
+        it('500자 정확히는 받아들인다', async () => {
+            const id = await newConversation();
+            llm.script(toolUse('select 1 as one'), finalAnswer({ answer: '네', chart: null }));
+
+            await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send({ question: '가'.repeat(500) })
+                .expect(201);
+        });
+
+        it(':id가 UUID 형식이 아니면 400이고 message 행 수는 그대로다', async () => {
+            const before = await countRows('message');
+
+            const res = await request(app.getHttpServer())
+                .post('/conversations/not-a-uuid/messages')
+                .send({ question: '마포구 평균가는?' })
+                .expect(400);
+
+            expect(res.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+            expect(await countRows('message')).toBe(before);
+        });
+
+        it('없는 대화면 404이고 message 행 수는 그대로다', async () => {
+            const before = await countRows('message');
+
+            const res = await request(app.getHttpServer())
+                .post('/conversations/00000000-0000-4000-8000-000000000000/messages')
+                .send({ question: '마포구 평균가는?' })
+                .expect(404);
+
+            expect(res.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
+            expect(await countRows('message')).toBe(before);
+        });
+    });
+});
