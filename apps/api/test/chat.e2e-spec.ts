@@ -207,7 +207,7 @@ describe('대화 API', () => {
     // 실제 모양으로도 도구 루프·답변 파싱·chart 보정이 도는지 여기서 확인한다.
     describe('실제 Claude 응답 재생', () => {
         it.each(['scenario1-average', 'scenario4-monthly'])(
-            '%s: 녹화된 응답으로 201 + 녹화 때와 같은 sql·rows·chart를 준다',
+            '%s: 녹화된 응답으로 201 + 녹화 때와 같은 sql·rows·chart를 주고, 녹화 때와 같은 대화를 보낸다',
             async (name) => {
                 const recording = loadClaudeRecording(name);
                 const id = await newConversation();
@@ -227,6 +227,13 @@ describe('대화 API', () => {
                     chart: recording.result.chart,
                 });
                 expect(llm.requests).toHaveLength(recording.calls.length);
+
+                // 가짜 LLM은 받은 요청과 상관없이 정해 둔 응답을 주므로, 이전 응답 블록이나
+                // tool_result가 빠져도 위 검사는 통과한다. 그래서 보낸 대화도 녹화와 같은지 본다.
+                // system은 오늘 날짜가 들어 있어 녹화일과 달라지므로 비교하지 않는다.
+                const sentMessages = llm.requests.map((req) => req.messages);
+                const recordedMessages = recording.calls.map((call) => call.request.messages);
+                expect(sentMessages).toEqual(recordedMessages);
             },
         );
     });
