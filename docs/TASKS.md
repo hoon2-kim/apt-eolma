@@ -45,16 +45,17 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 - [x] T6 README와 실제 데이터 확인 — 끝 조건: `apps/api/README.md`에 실행 방법(docker compose, 마이그레이션, 샘플 데이터, ingest, 서버 실행)과 시나리오 4개 curl 예시가 있음. 실제 적재 데이터로 시나리오 4개를 실제 Claude에 물어 결과를 README에 기록. `./check.sh` 통과
   - 메모: 개발 DB에 2024-12~2026-12(625개 구·월, 실패 0, 14만 1,613건)를 적재했다. 시나리오는 녹화(`record:claude`)하지 않고 서버+curl로 물었다. 녹화는 재생 e2e가 테스트 DB의 샘플 데이터로 SQL을 다시 돌리므로 실제 데이터 결과와 맞지 않는다. 4개 모두 LLM 호출 2번으로 답했고 답변 숫자는 rows와 같았다. 덜 찬 최근 달은 Claude가 "일부 기간"이라고만 적고 신고 지연은 말하지 않았다. 프롬프트 규칙 추가 여부는 평가 단계(②)에서 본다.
 
-### 최종 검토 반영 (review 에이전트가 SPEC과 대조한 지적)
+### 최종 검토 반영 (review 에이전트가 SPEC과 대조한 지적, 2차 검토로 우선순위 조정)
 
-- [ ] T7 R7 SQL 안전장치 빈틈 — `SqlGuard`가 문자열 속 SQL을 실행하는 `query_to_xml_and_xmlschema`·`database_to_xml_and_xmlschema`·`table_to_xml_and_xmlschema`·`ts_stat`·`ts_rewrite`를 통과시킨다(재현함: `pg_roles` 조회가 가드를 지난다). 앱의 읽기 전용 풀은 `DATABASE_READONLY_URL`이 없어도 pg 기본 계정으로 조용히 연결되고, 앱에 연결된 `TradeQueryRepository`가 `apt_reader`로 도는지 확인하는 테스트가 없다(`chat.module.ts`를 `DATABASE_URL`로 바꿔도 모든 테스트가 통과한다). 끝 조건: 위 함수 거부 단위 테스트 통과, `DATABASE_READONLY_URL`이 없으면 앱 시작이 실패, 앱 모듈에서 꺼낸 `TradeQueryRepository`로 `select current_user`가 `apt_reader`이고 `message` 조회가 권한 오류인 e2e 통과, `statement_timeout` 5초 초과 SQL이 오류인 e2e 통과, `./check.sh` 통과
-- [ ] T8 R6·R8 최종 답변 처리 — 지금은 `refusal`·`max_tokens`만 거르고 나머지 종료 이유(`model_context_window_exceeded`, `pause_turn` 등)는 그대로 `JSON.parse`해 500이 나고 메시지도 저장되지 않는다(R8이 막으려던 잘린 JSON과 같은 상황). 구조화 출력도 `as Answer`로만 받아 `answer`가 문자열이 아니면 DB NOT NULL 오류로 500이 난다. `end_turn`일 때만 파싱하고, 파싱 실패·모양이 다르면 안내 응답 + 메시지 저장으로 바꾼다. 끝 조건: `ChatService` 단위 테스트(`model_context_window_exceeded` → 안내 응답·저장 / `answer`가 문자열이 아님 → 안내 응답 / 실패한 실행이 `is_error: true` tool_result로 다음 호출에 들어감(가드 거부·DB 오류 둘 다) / 3번째 성공 후 저장되는 sql이 마지막 성공 SQL / 성공한 조회가 둘이고 컬럼이 다를 때 chart를 마지막 조회 기준으로 보정) 통과, `./check.sh` 통과
-- [ ] T9 R10 낮은 위험 정리와 조회 DB 장애 503 — 끝 조건: 아래 각각의 테스트(문서 항목은 확인) 통과, `./check.sh` 통과
-  - Anthropic 오류 중 연결 실패·429·5xx만 503으로, 400·401·403·404(설정·코드 문제)는 500으로 둔다. `LLM_EFFORT` 값을 시작할 때 검사한다.
-  - `ChatService`가 Nest HTTP 예외(`NotFoundException`·`ServiceUnavailableException`)를 직접 던지지 않고, 상태 코드 변환은 `ChatController`에서 한다(SPEC 설계 표의 계층 책임).
-  - pg `Pool` 두 개에 `error` 리스너를 단다(놀던 연결이 끊겨도 프로세스가 죽지 않게).
-  - 질문 길이는 trim한 뒤 센다.
-  - R10 확장: `run_sql` 중 읽기 전용 DB 연결 실패(SQLSTATE 08 계열·연결 거부·시간 초과)면 LLM에 돌려주지 않고 503 `"데이터베이스를 사용할 수 없습니다"`, 메시지 저장 안 함. SQL 오류(문법·권한·`statement_timeout`)는 그대로 `is_error`. e2e: 읽기 전용 풀이 닫힌 포트를 가리키면 503이고 행 수가 그대로, LLM 호출은 1번.
+- [ ] T7 R7 SQL 안전장치 빈틈 — `SqlGuard`의 함수 이름 검사가 문자열 속 SQL을 실행하는 `query_to_xml_and_xmlschema`·`database_to_xml_and_xmlschema`·`table_to_xml_and_xmlschema`·`ts_stat`·`ts_rewrite`를 막지 못한다(가드 통과는 재현함, 이를 통한 실제 DB 정보 노출은 재현하지 않음). `DATABASE_READONLY_URL`이 없어도 앱 초기화가 성공한다(재현함. 그때 어느 계정으로 연결되는지는 pg 기본값·환경에 달려 있어 권한 상승으로 확인된 것은 아니다). 앱에 실제로 주입된 `TradeQueryRepository`가 `apt_reader`로 도는지 확인하는 테스트가 없어, 연결 설정 실수를 테스트가 잡지 못한다. 끝 조건: 위 함수 거부 단위 테스트 통과, `DATABASE_READONLY_URL`이 없으면 앱 시작이 실패, 앱 모듈에서 꺼낸 `TradeQueryRepository`로 `select current_user`가 `apt_reader`이고 `message` 조회가 권한 오류인 e2e 통과, `statement_timeout` 5초를 넘는 SQL이 오류인 e2e 통과, `./check.sh` 통과
+- [ ] T8 R8 비정상 종료 응답 처리 — 지금은 `refusal`·`max_tokens`만 거르고 그 밖의 종료 이유는 그대로 `JSON.parse`한다. `model_context_window_exceeded`와 잘린 JSON을 가짜 응답으로 넣으면 `SyntaxError`로 500이 나고 메시지도 저장되지 않는다(재현함). `end_turn`일 때만 파싱하고, 그 밖의 종료(`pause_turn`은 서버 도구용이라 지금 구성에서는 드물지만 같은 경로로 처리)와 파싱 실패는 안내 응답 + 메시지 저장으로 바꾼다. 방어 보강: 구조화 출력은 공급자가 스키마를 보장하므로 실제로 잘못된 타입이 온 사례는 없지만, `as Answer`로만 받고 있어 `answer`가 문자열이 아니어도(예: 42) 그대로 응답·저장된다. 모양이 다르면 안내 응답으로 둔다. SPEC R8에 늘어난 안내 응답 조건을 반영했다. 끝 조건: `ChatService` 단위 테스트(`model_context_window_exceeded` + 잘린 JSON → 안내 응답·저장 / `answer`가 문자열이 아님 → 안내 응답) 통과, 회귀 테스트 보강(지금 잘못 동작한다고 확인된 것은 아님): 실패한 실행이 `is_error: true` tool_result로 다음 호출에 들어감(가드 거부·DB 오류 둘 다), 3번째 성공 후 저장되는 sql이 마지막 성공 SQL, 성공한 조회가 둘이고 컬럼이 다를 때 chart를 마지막 조회 기준으로 보정, `./check.sh` 통과
+- [ ] T9 R10 장애 대응 — 끝 조건: 아래 각각의 테스트 통과, `./check.sh` 통과
+  - pg `Pool` 두 개(앱 DB·읽기 전용)에 `error` 리스너를 단다. 놀던 연결이 끊길 때 나는 `error` 이벤트를 처리하지 않으면 프로세스가 죽을 수 있다(node-postgres 문서에 명시, 실제로 연결을 끊어 재현하지는 않음).
+  - 조회 DB 연결 장애 → 503(R10 확장): `run_sql` 중 읽기 전용 DB에 연결하지 못하면(SQLSTATE 08 계열·연결 거부·연결 시간 초과) LLM에 돌려주지 않고 503 `"데이터베이스를 사용할 수 없습니다"`, 메시지 저장 안 함. SQL 오류(문법·권한·`statement_timeout`)는 그대로 `is_error`. 읽기 전용 풀에 `connectionTimeoutMillis`를 둔다(지금은 기본값인 제한 없음이라, 응답 없이 지연되는 DB에서는 요청이 끝나지 않는다). e2e: 닫힌 포트 → 503·행 수 그대로·LLM 호출 1번 / 연결은 받지만 응답하지 않는 TCP 서버 → 제한 시간 안에 503.
+  - Anthropic 오류 구분: 연결 실패·429·5xx만 503(일시 장애), 400·401·403·404(설정·코드 문제)는 500. `LLM_EFFORT` 값을 앱 시작 때 검사한다.
+- [ ] T10 작은 정리 — 끝 조건: 아래 각각의 테스트(문서 항목은 확인) 통과, `./check.sh` 통과
   - 테스트 보강: 국평 규칙 프롬프트 테스트를 규칙 문장 자체로 확인, R9 e2e에서 오류 본문 `message`도 확인.
   - `001_init.ts` 머리 주석의 "001을 고치고 DB를 새로 만들어도 된다" 안내를 지운다(개발 DB에 실제 데이터가 있다).
-  - 메모: 하지 않기로 한 지적 — 가드가 `VALUES (...)`·`TABLE apt_trade`를 통과시키는 것(파서에서 SelectStmt라 해가 없음, SPEC 문구만 다름), 적재 한 번 삽입의 pg 파라미터 한도(이미 shortcut 주석, 서울 구·월 규모로는 닿지 않음). 읽기 전용 DB 연결 실패를 503으로 바꾸는 것은 사용자 결정으로 R10을 넓혀 위 항목에 넣었다.
+  - 질문 길이 기준을 정해 SPEC R9에 적고 테스트한다. 지금 명세는 원문·trim 후 중 어느 쪽인지 정하지 않았고, 코드는 trim 전 원문(UTF-16 단위)으로 센다. 버그 수정이 아니라 기준 결정이다.
+  - (선택) `ChatService`가 Nest HTTP 예외를 직접 던지지 않고 상태 코드 변환을 `ChatController`로 옮긴다. SPEC 설계 표의 계층 책임에 맞추는 구조 정리이고, 지금 방식이 실행 오류나 보안 결함은 아니다.
+  - 메모: 하지 않기로 한 지적 — 가드가 `VALUES (...)`·`TABLE apt_trade`를 통과시키는 것(파서에서 SelectStmt라 해가 없음, SPEC 문구만 다름), 적재 한 번 삽입의 pg 파라미터 한도(약 7천 행, 이미 shortcut 주석). 현재 데이터의 구·월 최대 건수는 1,022건이라 당장은 닿지 않지만, 앞으로도 닿지 않는다는 보장은 아니다.
