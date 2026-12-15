@@ -49,6 +49,12 @@ describe('TradeQueryRepository', () => {
         await expect(repo.run('select 1, 2')).rejects.toThrow(/\?column\?/);
     });
 
+    it('date 값은 시간대 변환 없이 YYYY-MM-DD 문자열로 돌려준다', async () => {
+        const { rows } = await repo.run("select date '2024-12-07' as deal_date");
+
+        expect(rows).toEqual([{ deal_date: '2024-12-07' }]);
+    });
+
     it('SQL 오류는 그대로 던지고 다음 조회는 정상으로 된다', async () => {
         await expect(repo.run('select no_such_column from apt_trade')).rejects.toThrow(
             /no_such_column/,

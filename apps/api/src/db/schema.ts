@@ -17,7 +17,7 @@ export interface AptTradeTable {
     exclusive_area: ColumnType<string, string | number, string | number>;
     floor: number;
     deal_amount: number;
-    deal_date: ColumnType<Date, string | Date, string | Date>;
+    deal_date: ColumnType<string, string, string>; // 'YYYY-MM-DD'(database.module.ts의 date 파서)
     build_year: number | null;
 }
 
