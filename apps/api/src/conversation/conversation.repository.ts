@@ -36,7 +36,7 @@ export class ConversationRepository {
     async create(): Promise<string> {
         const row = await this.db
             .insertInto('conversation')
-            .defaultValues()
+            .defaultValues() // 기본값
             .returning('id')
             .executeTakeFirstOrThrow();
 
@@ -48,7 +48,7 @@ export class ConversationRepository {
             .selectFrom('conversation')
             .select('id')
             .where('id', '=', id)
-            .executeTakeFirst();
+            .executeTakeFirst(); // 없으면 undefined
 
         return row !== undefined;
     }

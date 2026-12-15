@@ -6,6 +6,7 @@
         "start": "node --env-file-if-exists=.env dist/main.js",
         "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
         "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+        "record:claude": "tsx --env-file-if-exists=.env test/record-claude.ts",
         "typecheck": "tsc --noEmit",
         "lint": "eslint . && prettier --check --log-level warn .",
         "format": "prettier --write .",

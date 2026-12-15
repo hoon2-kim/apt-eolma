@@ -12,6 +12,7 @@ import { migrateToLatest } from '../src/db/migrate';
 import type { Database } from '../src/db/schema';
 import { LLM_CLIENT } from '../src/llm/llm.client';
 import { ScriptedLlmClient, finalAnswer, toolUse } from './fakes/scripted-llm.client';
+import { loadClaudeRecording } from './fixtures/claude/recording';
 
 const MONTHLY_SQL =
     "select to_char(deal_date, 'YYYY-MM') as month, count(*) as trade_count " +
@@ -199,5 +200,34 @@ describe('대화 API', () => {
             expect(res.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
             expect(await countRows('message')).toBe(before);
         });
+    });
+
+    // 실제 Claude 응답을 녹화해 둔 것(test/fixtures/claude/)을 순서대로 재생한다.
+    // 가짜 응답을 손으로 만들면 실제 응답 모양(thinking 블록, 구조화 출력 JSON)과 어긋나도 모르므로,
+    // 실제 모양으로도 도구 루프·답변 파싱·chart 보정이 도는지 여기서 확인한다.
+    describe('실제 Claude 응답 재생', () => {
+        it.each(['scenario1-average', 'scenario4-monthly'])(
+            '%s: 녹화된 응답으로 201 + 녹화 때와 같은 sql·rows·chart를 준다',
+            async (name) => {
+                const recording = loadClaudeRecording(name);
+                const id = await newConversation();
+                llm.script(...recording.calls.map((call) => call.response));
+
+                const res = await request(app.getHttpServer())
+                    .post(`/conversations/${id}/messages`)
+                    .send({ question: recording.question })
+                    .expect(201);
+
+                expect(recording.result.sql).not.toBeNull();
+                expect(res.body).toMatchObject({
+                    answer: recording.result.answer,
+                    sql: recording.result.sql,
+                    columns: recording.result.columns,
+                    rows: recording.result.rows,
+                    chart: recording.result.chart,
+                });
+                expect(llm.requests).toHaveLength(recording.calls.length);
+            },
+        );
     });
 });
