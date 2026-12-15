@@ -8,16 +8,22 @@
  *   4. 도구 요청이 아니면 최종 답변(JSON) → chart 보정
  *   5. user·assistant 메시지 저장 → 응답
  *
+ * 답하지 못한 경우는 예외 대신 201 + 안내문(FALLBACK_ANSWER, sql·rows·chart 비움)으로 끝내고 메시지도 저장한다:
+ *   - 4번째 호출에서도 도구를 요청함(한도 초과)
+ *   - 성공한 run_sql 없이 답함(조회 없이 만든 숫자일 수 있다. 인사말도 여기에 걸린다)
+ *   - stop_reason이 refusal(거부)·max_tokens(길이 초과로 잘림). 잘린 JSON은 파싱하면 500이 나므로 읽지 않는다
+ * LLM API 자체가 실패하면(연결 실패·5xx·재시도가 소진된 429) 503이고 아무것도 저장하지 않는다.
+ *
  * 도구 루프 용어: Claude가 "이 SQL 실행해 줘"(tool_use)라고 답하면, 우리가 실행해서
  * 결과(tool_result)를 다음 요청에 붙여 보낸다. Claude는 그 결과를 보고 SQL을 고치거나 최종 답을 낸다.
  * 한 질문 안에서는 Claude 응답(response.content)을 손대지 않고 그대로 이어 붙인다(thinking 블록 포함).
  * 블록을 빼거나 고치면 API가 거부하거나 Claude가 앞 추론을 잃는다.
  */
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
+import { Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 import { ConversationRepository, type TokenUsage } from '../conversation/conversation.repository';
-import { LLM_CLIENT, type LlmClient } from '../llm/llm.client';
+import { LLM_CLIENT, type LlmClient, type LlmRequest } from '../llm/llm.client';
 import { SqlGuard } from '../sql/sql-guard';
 import { TradeQueryRepository } from '../sql/trade-query.repository';
 import type { Answer, Chart } from './answer.schema';
@@ -91,11 +97,17 @@ export class ChatService {
         const usage = emptyUsage();
 
         let lastRun: SqlRun | null = null;
-        let answer: Answer = { answer: FALLBACK_ANSWER, chart: null };
+        let answer: Answer | null = null;
 
         for (let call = 1; call <= MAX_LLM_CALLS; call++) {
-            const response = await this.llm.create({ system, messages });
+            const response = await this.callLlm({ system, messages });
             addUsage(usage, response.usage);
+
+            const stoppedEarly =
+                response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens';
+            if (stoppedEarly) {
+                break;
+            }
 
             const toolUse = response.content.find((block) => block.type === 'tool_use');
 
@@ -118,17 +130,34 @@ export class ChatService {
             messages.push({ role: 'user', content: [result] });
         }
 
-        const columns = lastRun?.columns ?? [];
-        const chart = correctChart(answer.chart, columns);
-        const sql = lastRun?.sql ?? null;
+        const result = toResult(answer, lastRun, usage);
 
         await this.conversations.saveTurn(conversationId, question, {
-            answer: answer.answer,
-            sql,
+            answer: result.answer,
+            sql: result.sql,
             usage,
         });
 
-        return { answer: answer.answer, sql, columns, rows: lastRun?.rows ?? [], chart, usage };
+        return result;
+    }
+
+    /**
+     * Anthropic SDK의 API 오류만 503으로 바꾼다. SDK가 429·5xx를 이미 몇 번 재시도한 뒤라 지금 다시 해도 소용없다.
+     * 그 밖의 예외(코드 버그)는 그대로 500으로 두어야 장애와 버그가 섞이지 않는다.
+     */
+    private async callLlm(request: LlmRequest): Promise<Anthropic.Message> {
+        try {
+            return await this.llm.create(request);
+        } catch (error) {
+            if (error instanceof Anthropic.APIError) {
+                throw new ServiceUnavailableException({
+                    statusCode: 503,
+                    message: 'LLM 서비스를 사용할 수 없습니다',
+                });
+            }
+
+            throw error;
+        }
     }
 
     /**
@@ -166,12 +195,29 @@ export class ChatService {
     }
 }
 
-/** 최종 응답의 text 블록은 output_config.format 덕분에 answer.schema.ts 모양의 JSON이다. */
-function parseAnswer(response: Anthropic.Message): Answer {
+/**
+ * 최종 답변과 마지막으로 성공한 조회를 응답 모양으로 합친다.
+ * 둘 중 하나라도 없으면 안내 응답이다. 답은 있는데 조회가 없으면 Claude가 숫자를 지어냈을 수 있어서 내보내지 않는다.
+ */
+function toResult(answer: Answer | null, lastRun: SqlRun | null, usage: TokenUsage): AskResult {
+    if (!answer || !lastRun) {
+        return { answer: FALLBACK_ANSWER, sql: null, columns: [], rows: [], chart: null, usage };
+    }
+
+    const chart = correctChart(answer.chart, lastRun.columns);
+
+    return { answer: answer.answer, ...lastRun, chart, usage };
+}
+
+/**
+ * 최종 응답의 text 블록은 output_config.format 덕분에 answer.schema.ts 모양의 JSON이다.
+ * end_turn으로 끝난 응답만 여기 오므로 JSON이 잘려 있지 않다(잘린 max_tokens 응답은 ask()에서 먼저 걸러진다).
+ */
+function parseAnswer(response: Anthropic.Message): Answer | null {
     const textBlock = response.content.find((block) => block.type === 'text');
 
     if (!textBlock) {
-        return { answer: FALLBACK_ANSWER, chart: null };
+        return null;
     }
 
     return JSON.parse(textBlock.text) as Answer;

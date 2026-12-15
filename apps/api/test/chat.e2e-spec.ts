@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import Anthropic from '@anthropic-ai/sdk';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Kysely, sql } from 'kysely';
@@ -200,6 +201,43 @@ describe('대화 API', () => {
             expect(res.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
             expect(await countRows('message')).toBe(before);
         });
+
+        // SDK는 429·5xx를 스스로 몇 번 재시도하고, 그래도 안 되면 이 오류들을 던진다
+        it.each([
+            [
+                '첫 호출에서 연결 실패',
+                [new Anthropic.APIConnectionError({ message: 'connect ECONNREFUSED' })],
+            ],
+            [
+                '도구 실행 뒤 두 번째 호출에서 5xx',
+                [
+                    toolUse(MONTHLY_SQL),
+                    new Anthropic.InternalServerError(529, undefined, 'overloaded', new Headers()),
+                ],
+            ],
+            [
+                '재시도가 소진된 429',
+                [new Anthropic.RateLimitError(429, undefined, 'rate limited', new Headers())],
+            ],
+        ])(
+            'LLM API가 %s 오류를 내면 503이고 user 메시지도 저장하지 않는다',
+            async (_name, responses) => {
+                const id = await newConversation();
+                llm.script(...responses);
+                const before = await countRows('message');
+
+                const res = await request(app.getHttpServer())
+                    .post(`/conversations/${id}/messages`)
+                    .send({ question: '강남구 월별 거래량 추이 보여줘' })
+                    .expect(503);
+
+                expect(res.body).toEqual({
+                    statusCode: 503,
+                    message: 'LLM 서비스를 사용할 수 없습니다',
+                });
+                expect(await countRows('message')).toBe(before);
+            },
+        );
     });
 
     // 실제 Claude 응답을 녹화해 둔 것(test/fixtures/claude/)을 순서대로 재생한다.

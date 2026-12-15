@@ -13,9 +13,10 @@ import type { LlmClient, LlmRequest } from '../../src/llm/llm.client';
 
 export class ScriptedLlmClient implements LlmClient {
     readonly requests: LlmRequest[] = [];
-    private responses: Anthropic.Message[] = [];
+    private responses: (Anthropic.Message | Error)[] = [];
 
-    script(...responses: Anthropic.Message[]): void {
+    /** Error를 넣으면 그 차례에 응답 대신 던진다(API 장애 흉내). */
+    script(...responses: (Anthropic.Message | Error)[]): void {
         this.responses = [...responses];
         this.requests.length = 0;
     }
@@ -27,6 +28,10 @@ export class ScriptedLlmClient implements LlmClient {
         const next = this.responses.shift();
         if (!next) {
             throw new Error('준비한 가짜 응답을 다 썼습니다');
+        }
+
+        if (next instanceof Error) {
+            return Promise.reject(next);
         }
 
         return Promise.resolve(next);
@@ -68,4 +73,14 @@ export function finalAnswer(answer: Answer): Anthropic.Message {
     const block = { type: 'text', text: JSON.stringify(answer) };
 
     return message([block], 'end_turn');
+}
+
+/** 끝까지 못 쓰고 멈춘 응답. refusal(거부)이나 max_tokens(길이 초과로 잘림)일 때 text는 미완성일 수 있다. */
+export function stoppedAnswer(
+    stopReason: 'refusal' | 'max_tokens',
+    text: string,
+): Anthropic.Message {
+    const block = { type: 'text', text };
+
+    return message([block], stopReason);
 }

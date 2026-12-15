@@ -18,8 +18,9 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 - [x] T3c R3·R6 실제 Claude로 확인하고 기록 재생(`FakeLlmClient`) — 끝 조건: 샘플 데이터로 서버를 실제 Claude에 연결해 시나리오 1·4를 수동으로 물어 원본 요청·응답을 `test/fixtures/claude/*.json`에 저장(키 값은 빼고). `FakeLlmClient`가 그 기록을 재생해 201 + sql·rows·chart를 돌려주는 e2e 통과, `./check.sh` 통과
   - 메모: 원래 T3 하나였으나 리뷰하기 쉬운 크기로 나눴다. 실제 호출 기록에는 도구 루프가 필요해 T3c를 마지막에 둔다.
   - 메모: 녹화는 `pnpm --filter api record:claude <이름> "<질문>"`(test/record-claude.ts)로 하고, 재생용 `FakeLlmClient`는 따로 만들지 않고 기존 `ScriptedLlmClient`에 녹화 응답을 넣었다. Haiku 5.5에서 구조화 출력(anyOf null)과 strict 도구를 함께 쓴 요청이 통과했다. 샘플 데이터는 오늘(녹화일 2026-12-15) 기준으로 끝나게 2024-12~2026-11로 두었다. 처음에 2025-12까지였을 때는 시나리오 4에서 Claude가 최근 데이터를 찾느라 SQL을 한 번 더 불렀다. 날짜가 지나 "최근"·"작년"이 가리키는 기간이 바뀌어도 재생 e2e는 녹화된 SQL을 그대로 돌리므로 깨지지 않는다.
-- [ ] T4a R8·R10 실패 처리(안내 응답·503) — 끝 조건: `ChatService` 단위 테스트(R8의 다섯 경우: 3번 실패 후 4번째 호출이 도구 요청, 3번째 성공 후 최종 답변, 도구 없이 바로 답변, refusal, `max_tokens`로 잘린 최종 JSON(예외 없이 안내 응답 + 메시지 저장)) 통과, LLM 예외 시 503이고 행 수가 그대로인 e2e 통과, `./check.sh` 통과
+- [x] T4a R8·R10 실패 처리(안내 응답·503) — 끝 조건: `ChatService` 단위 테스트(R8의 다섯 경우: 3번 실패 후 4번째 호출이 도구 요청, 3번째 성공 후 최종 답변, 도구 없이 바로 답변, refusal, `max_tokens`로 잘린 최종 JSON(예외 없이 안내 응답 + 메시지 저장)) 통과, LLM 예외 시 503이고 행 수가 그대로인 e2e 통과, `./check.sh` 통과
   - 메모: 원래 T4 하나였으나 리뷰하기 쉬운 크기로 T4a·T4b·T4c로 나눴다. 가짜 LLM만 쓴다.
+  - 메모: 503은 Anthropic SDK의 `APIError`(연결 실패 포함)만 바꾸고 다른 예외는 500으로 둔다(장애와 코드 버그를 구분하려고). refusal·max_tokens는 성공한 조회가 있어도 안내 응답이다. 가짜 LLM의 `script()`에 Error를 넣으면 그 차례에 던진다.
 - [ ] T4b R4·R11 요청 조립(대화 이력·사용량 저장·캐싱) — 끝 조건: `ChatService` 단위 테스트(이력 경계: 2·11·12번째 질문, 다른 대화 메시지 제외 / 사용량 합산) 통과, DB의 assistant 메시지에 sql·토큰 사용량이 저장되는 e2e 통과, `ClaudeLlmClient` 요청의 도구 정의와 시스템 프롬프트 고정 부분 끝에 `cache_control`이 있는 단위 테스트 통과, `./check.sh` 통과
   - 메모: 가짜 LLM만 쓴다.
 - [ ] T4c R4·R8 실제 Claude로 확인하고 기록 재생 — 끝 조건: 샘플 데이터로 실제 Claude에 시나리오 2(후속 질문)·3(별칭+비교)과 SQL 오류 1건을 수동으로 물어 `test/fixtures/claude/`에 저장, 재생 e2e(201 + 녹화와 같은 sql·rows·chart, 호출마다 보낸 messages가 녹화와 같음) 통과, `./check.sh` 통과
