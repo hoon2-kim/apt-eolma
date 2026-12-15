@@ -54,9 +54,10 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
   - pg `Pool` 두 개(앱 DB·읽기 전용)에 `error` 리스너를 단다. 놀던 연결이 끊길 때 나는 `error` 이벤트를 처리하지 않으면 프로세스가 죽을 수 있다(node-postgres 문서에 명시, 실제로 연결을 끊어 재현하지는 않음).
   - 조회 DB 연결 장애 → 503(R10 확장): `run_sql` 중 읽기 전용 DB에 연결하지 못하면(SQLSTATE 08 계열·연결 거부·연결 시간 초과) LLM에 돌려주지 않고 503 `"데이터베이스를 사용할 수 없습니다"`, 메시지 저장 안 함. SQL 오류(문법·권한·`statement_timeout`)는 그대로 `is_error`. 읽기 전용 풀에 `connectionTimeoutMillis`를 둔다(지금은 기본값인 제한 없음이라, 응답 없이 지연되는 DB에서는 요청이 끝나지 않는다). e2e: 닫힌 포트 → 503·행 수 그대로·LLM 호출 1번 / 연결은 받지만 응답하지 않는 TCP 서버 → 제한 시간 안에 503.
   - Anthropic 오류 구분: 연결 실패·429·5xx만 503(일시 장애), 400·401·403·404(설정·코드 문제)는 500. `LLM_EFFORT` 값을 앱 시작 때 검사한다.
-- [ ] T10 작은 정리 — 끝 조건: 아래 각각의 테스트(문서 항목은 확인) 통과, `./check.sh` 통과
+- [ ] T10 R9·R10 도메인 예외와 공통 예외 필터 — `ChatService`는 Nest HTTP 예외(`NotFoundException`·`ServiceUnavailableException`)를 직접 던지지 않고 도메인 예외(예: `ConversationNotFoundError`·`LlmUnavailableError`·`QueryDbUnavailableError`)만 던진다. `apps/api/src/common/`의 전역 예외 필터 하나가 이를 상태 코드로 바꾼다(404, 503 두 종류). 예상 못 한 오류는 Nest 기본 `Logger`로 스택을 남기고 500을 준다. 응답 본문은 지금 형식(Nest 기본 `{ statusCode, message, error }`, 503은 `{ statusCode, message }`)을 그대로 둔다. 끝 조건: 기존 404·503·400 e2e가 본문까지 그대로 통과, `ChatService` 단위 테스트가 Nest 예외 대신 도메인 예외를 확인, 예상 못 한 오류 → 500이고 로그가 남는 e2e(로거를 가짜로 바꿔 확인) 통과, `./check.sh` 통과
+  - 메모: SPEC 설계 표의 "상태 코드 변환은 입출력 계층" 책임에 맞춘다. T9에서 503 종류가 늘어나서 선택 항목에서 별도 작업으로 올렸다. 응답 감싸기 인터셉터·검증 파이프·인증 가드는 넣지 않는다(SPEC이 응답·오류 형식을 정했고 엔드포인트가 둘뿐이다). 외부에 공개하면 질문당 Claude 비용이 들어 호출 제한이 필요하다. 프론트(③)·배포를 정할 때 SPEC에 넣는다.
+- [ ] T11 작은 정리 — 끝 조건: 아래 각각의 테스트(문서 항목은 확인) 통과, `./check.sh` 통과
   - 테스트 보강: 국평 규칙 프롬프트 테스트를 규칙 문장 자체로 확인, R9 e2e에서 오류 본문 `message`도 확인.
   - `001_init.ts` 머리 주석의 "001을 고치고 DB를 새로 만들어도 된다" 안내를 지운다(개발 DB에 실제 데이터가 있다).
   - 질문 길이 기준을 정해 SPEC R9에 적고 테스트한다. 지금 명세는 원문·trim 후 중 어느 쪽인지 정하지 않았고, 코드는 trim 전 원문(UTF-16 단위)으로 센다. 버그 수정이 아니라 기준 결정이다.
-  - (선택) `ChatService`가 Nest HTTP 예외를 직접 던지지 않고 상태 코드 변환을 `ChatController`로 옮긴다. SPEC 설계 표의 계층 책임에 맞추는 구조 정리이고, 지금 방식이 실행 오류나 보안 결함은 아니다.
   - 메모: 하지 않기로 한 지적 — 가드가 `VALUES (...)`·`TABLE apt_trade`를 통과시키는 것(파서에서 SelectStmt라 해가 없음, SPEC 문구만 다름), 적재 한 번 삽입의 pg 파라미터 한도(약 7천 행, 이미 shortcut 주석). 현재 데이터의 구·월 최대 건수는 1,022건이라 당장은 닿지 않지만, 앞으로도 닿지 않는다는 보장은 아니다.
