@@ -49,11 +49,12 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 
 - [ ] T7 R7 SQL 안전장치 빈틈 — `SqlGuard`가 문자열 속 SQL을 실행하는 `query_to_xml_and_xmlschema`·`database_to_xml_and_xmlschema`·`table_to_xml_and_xmlschema`·`ts_stat`·`ts_rewrite`를 통과시킨다(재현함: `pg_roles` 조회가 가드를 지난다). 앱의 읽기 전용 풀은 `DATABASE_READONLY_URL`이 없어도 pg 기본 계정으로 조용히 연결되고, 앱에 연결된 `TradeQueryRepository`가 `apt_reader`로 도는지 확인하는 테스트가 없다(`chat.module.ts`를 `DATABASE_URL`로 바꿔도 모든 테스트가 통과한다). 끝 조건: 위 함수 거부 단위 테스트 통과, `DATABASE_READONLY_URL`이 없으면 앱 시작이 실패, 앱 모듈에서 꺼낸 `TradeQueryRepository`로 `select current_user`가 `apt_reader`이고 `message` 조회가 권한 오류인 e2e 통과, `statement_timeout` 5초 초과 SQL이 오류인 e2e 통과, `./check.sh` 통과
 - [ ] T8 R6·R8 최종 답변 처리 — 지금은 `refusal`·`max_tokens`만 거르고 나머지 종료 이유(`model_context_window_exceeded`, `pause_turn` 등)는 그대로 `JSON.parse`해 500이 나고 메시지도 저장되지 않는다(R8이 막으려던 잘린 JSON과 같은 상황). 구조화 출력도 `as Answer`로만 받아 `answer`가 문자열이 아니면 DB NOT NULL 오류로 500이 난다. `end_turn`일 때만 파싱하고, 파싱 실패·모양이 다르면 안내 응답 + 메시지 저장으로 바꾼다. 끝 조건: `ChatService` 단위 테스트(`model_context_window_exceeded` → 안내 응답·저장 / `answer`가 문자열이 아님 → 안내 응답 / 실패한 실행이 `is_error: true` tool_result로 다음 호출에 들어감(가드 거부·DB 오류 둘 다) / 3번째 성공 후 저장되는 sql이 마지막 성공 SQL / 성공한 조회가 둘이고 컬럼이 다를 때 chart를 마지막 조회 기준으로 보정) 통과, `./check.sh` 통과
-- [ ] T9 낮은 위험 정리 — 끝 조건: 아래 각각의 테스트(문서 항목은 확인) 통과, `./check.sh` 통과
+- [ ] T9 R10 낮은 위험 정리와 조회 DB 장애 503 — 끝 조건: 아래 각각의 테스트(문서 항목은 확인) 통과, `./check.sh` 통과
   - Anthropic 오류 중 연결 실패·429·5xx만 503으로, 400·401·403·404(설정·코드 문제)는 500으로 둔다. `LLM_EFFORT` 값을 시작할 때 검사한다.
   - `ChatService`가 Nest HTTP 예외(`NotFoundException`·`ServiceUnavailableException`)를 직접 던지지 않고, 상태 코드 변환은 `ChatController`에서 한다(SPEC 설계 표의 계층 책임).
   - pg `Pool` 두 개에 `error` 리스너를 단다(놀던 연결이 끊겨도 프로세스가 죽지 않게).
   - 질문 길이는 trim한 뒤 센다.
+  - R10 확장: `run_sql` 중 읽기 전용 DB 연결 실패(SQLSTATE 08 계열·연결 거부·시간 초과)면 LLM에 돌려주지 않고 503 `"데이터베이스를 사용할 수 없습니다"`, 메시지 저장 안 함. SQL 오류(문법·권한·`statement_timeout`)는 그대로 `is_error`. e2e: 읽기 전용 풀이 닫힌 포트를 가리키면 503이고 행 수가 그대로, LLM 호출은 1번.
   - 테스트 보강: 국평 규칙 프롬프트 테스트를 규칙 문장 자체로 확인, R9 e2e에서 오류 본문 `message`도 확인.
   - `001_init.ts` 머리 주석의 "001을 고치고 DB를 새로 만들어도 된다" 안내를 지운다(개발 DB에 실제 데이터가 있다).
-  - 메모: 하지 않기로 한 지적 — 가드가 `VALUES (...)`·`TABLE apt_trade`를 통과시키는 것(파서에서 SelectStmt라 해가 없음, SPEC 문구만 다름), 적재 한 번 삽입의 pg 파라미터 한도(이미 shortcut 주석, 서울 구·월 규모로는 닿지 않음). 읽기 전용 DB 연결 실패가 `is_error` tool_result로 돌아가 201 안내문으로 끝나는 것은 503으로 바꾸려면 R10을 넓혀야 해서 사용자 결정을 받는다.
+  - 메모: 하지 않기로 한 지적 — 가드가 `VALUES (...)`·`TABLE apt_trade`를 통과시키는 것(파서에서 SelectStmt라 해가 없음, SPEC 문구만 다름), 적재 한 번 삽입의 pg 파라미터 한도(이미 shortcut 주석, 서울 구·월 규모로는 닿지 않음). 읽기 전용 DB 연결 실패를 503으로 바꾸는 것은 사용자 결정으로 R10을 넓혀 위 항목에 넣었다.
