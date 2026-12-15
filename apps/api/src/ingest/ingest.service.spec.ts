@@ -98,4 +98,26 @@ describe('toTradeRows', () => {
         expect(Object.keys(SEOUL_DISTRICTS)).toHaveLength(25);
         expect(() => toTradeRows([item({ sggCd: 41135 })])).toThrow('41135');
     });
+
+    it.each<[string, Partial<MolitItem>]>([
+        ['excluUseAr', { excluUseAr: 'NaN' as unknown as number }],
+        ['excluUseAr', { excluUseAr: Number.NaN }],
+        ['excluUseAr', { excluUseAr: Number.POSITIVE_INFINITY }],
+        ['excluUseAr', { excluUseAr: 0 }],
+        ['excluUseAr', { excluUseAr: -84.5 }],
+        ['floor', { floor: 1.5 }],
+        ['floor', { floor: '3' as unknown as number }],
+        ['dealYear', { dealYear: '2025' as unknown as number }],
+        ['dealMonth', { dealMonth: 13 }],
+        ['dealDay', { dealDay: 0 }],
+        ['dealDay', { dealDay: 32 }],
+        ['aptNm', { aptNm: ' ' }],
+        ['umdNm', { umdNm: undefined as unknown as string }],
+        ['dealAmount', { dealAmount: 82500 as unknown as string }],
+        ['buildYear', { buildYear: '2014' as unknown as number }],
+        ['cdealType', { cdealType: undefined as unknown as string }],
+        ['sggCd', { sggCd: '11440' as unknown as number }],
+    ])('항목의 %s 값이 잘못되면(%j) 저장하지 않고 필드 이름을 담아 던진다', (field, overrides) => {
+        expect(() => toTradeRows([item(overrides)])).toThrow(field);
+    });
 });

@@ -6,9 +6,10 @@
  * 왜 "지우고 다시 넣기"인가: 국토부 응답에 거래 하나를 가리키는 식별자가 없다. 그래서 유일 키로 중복을 거를 수 없고,
  * 값이 모두 같은 서로 다른 거래도 있다. 구·월을 통째로 바꾸면 두 번 적재해도 행 수가 같고,
  * 같은 값 거래도 건수대로 남고, 그사이 해제된 거래는 빠진다.
+ * 같은 구·월의 교체는 advisory 잠금으로 차례로 실행한다(명령을 두 번 동시에 돌려도 중복되지 않게).
  * 지우기와 넣기를 한 트랜잭션으로 묶어, 넣다가 실패하면 그 구·월의 기존 행이 그대로 남게 한다.
  */
-import type { Kysely } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 
 import type { Database } from '../db/schema';
 import type { TradeRow } from './ingest.service';
@@ -22,6 +23,12 @@ export class TradeRepository {
         const next = firstDayOfNextMonth(yearMonth);
 
         await this.db.transaction().execute(async (trx) => {
+            // 같은 구·월을 동시에 교체하면 두 삭제가 먼저 끝나고 두 삽입이 모두 남아 거래가 중복된다.
+            // 행이 없어도 걸리는 advisory 잠금으로 같은 구·월 교체를 한 줄로 세운다(트랜잭션이 끝나면 풀린다).
+            // 해시가 겹친 다른 구·월은 잠깐 기다릴 뿐 결과는 같다.
+            const lockKey = `apt_trade:${sggCode}:${yearMonth}`;
+            await sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`.execute(trx);
+
             await trx
                 .deleteFrom('apt_trade')
                 .where('sgg_code', '=', sggCode)

@@ -4,6 +4,7 @@ import { createDb } from '../src/db/database.module';
 import { migrateToLatest } from '../src/db/migrate';
 import type { Database } from '../src/db/schema';
 import { runIngest } from '../src/ingest/ingest.command';
+import { TradeRepository } from '../src/ingest/trade.repository';
 import type { MolitClient, MolitItem, MolitPageRequest } from '../src/ingest/molit.client';
 
 const MAPO = '11440';
@@ -211,6 +212,48 @@ describe('실거래가 적재 명령', () => {
         expect(exitCode).toBe(1);
         expect(await countRows(MAPO, '2023-01')).toBe(25);
         expect(output.join('\n')).toContain('totalCount');
+    });
+
+    it.each<[string, Partial<MolitItem>]>([
+        ['다른 달', { dealMonth: 2 }],
+        ['다른 해', { dealYear: 2022 }],
+        ['다른 구', { sggCd: 11680 }],
+    ])(
+        '응답에 요청과 %s의 거래가 섞이면 그 구·월을 실패로 보고 기존 행을 그대로 둔다',
+        async (_, overrides) => {
+            molit.set(MAPO, '202301', trades(11440, 3));
+            await ingest('2023-01', '2023-01');
+
+            molit.set(MAPO, '202301', [trade(11440, 1), trade(11440, 2, overrides)]);
+
+            const exitCode = await ingest('2023-01', '2023-01');
+
+            expect(exitCode).toBe(1);
+            expect(await countRows(MAPO, '2023-01')).toBe(3);
+            expect(await countRows(MAPO, '2023-02')).toBe(0);
+            expect(await countRows(GANGNAM, '2023-01')).toBe(0);
+        },
+    );
+
+    it('같은 구·월을 동시에 교체해도 마지막 한 번의 결과만 남는다', async () => {
+        const repository = new TradeRepository(db);
+        const row = {
+            sgg_code: MAPO,
+            sgg_name: '마포구',
+            umd_name: '테스트동',
+            apt_name: '동시적재테스트',
+            exclusive_area: '84.5',
+            floor: 5,
+            deal_amount: 100000,
+            deal_date: '2023-03-10',
+            build_year: 2010,
+        };
+
+        await Promise.all(
+            Array.from({ length: 5 }, () => repository.replaceMonth(MAPO, '2023-03', [row])),
+        );
+
+        expect(await countRows(MAPO, '2023-03')).toBe(1);
     });
 
     it.each([

@@ -16,6 +16,7 @@
  *   (조용히 0이나 NaN으로 넣으면 평균가가 틀어진다).
  * - 전용면적은 JSON 숫자(84.999)를 문자열로 바꿔 numeric 컬럼에 그대로 넣는다. 반올림하면
  *   84.999가 85가 되어 '국평 84~85㎡ 미만' 조건에서 빠진다.
+ * - 쓰는 필드는 저장 전에 타입·범위를 검사한다(assertValidItem). 요청한 구·월과 다른 거래가 섞여 와도 던진다.
  * - 구 이름은 응답에 없고 코드(sggCd)만 오므로 아래 서울 25개구 표로 바꾼다. 표에 없는 코드는 던진다
  *   (서울 밖 데이터가 섞였다는 뜻이라 sgg_name이 빈 채로 들어가면 안 된다).
  */
@@ -99,6 +100,8 @@ export class IngestService {
 
     private async ingestOne(sggCode: string, yearMonth: string): Promise<number> {
         const items = await this.fetchAllPages(sggCode, yearMonth.replace('-', ''));
+        assertRequestedMonth(items, sggCode, yearMonth);
+
         const rows = toTradeRows(items);
 
         await this.trades.replaceMonth(sggCode, yearMonth, rows);
@@ -135,7 +138,29 @@ export class IngestService {
     }
 }
 
+/**
+ * 지우는 범위는 요청한 구·월인데 넣는 행의 구·계약일은 응답값이다. 둘이 다르면 요청한 달은 비고
+ * 다른 달에 중복이 쌓이므로, 해제 거래까지 포함해 하나라도 다르면 그 구·월을 실패로 본다.
+ */
+function assertRequestedMonth(items: MolitItem[], sggCode: string, yearMonth: string): void {
+    const [year, month] = yearMonth.split('-').map(Number);
+
+    for (const item of items) {
+        const matches =
+            item.sggCd === Number(sggCode) && item.dealYear === year && item.dealMonth === month;
+
+        if (!matches) {
+            throw new Error(
+                `요청(${sggCode} ${yearMonth})과 다른 거래가 응답에 있음: ` +
+                    `sggCd=${item.sggCd} ${item.dealYear}-${item.dealMonth}`,
+            );
+        }
+    }
+}
+
 export function toTradeRows(items: MolitItem[]): TradeRow[] {
+    items.forEach(assertValidItem);
+
     const kept = items.filter((item) => item.cdealType.trim() !== CANCELLED);
 
     return kept.map(toTradeRow);
@@ -160,6 +185,36 @@ function toTradeRow(item: MolitItem): TradeRow {
         deal_date: toDealDate(item),
         build_year: item.buildYear ?? null,
     };
+}
+
+/**
+ * MolitItem 타입 선언은 실행 중에 외부 JSON을 검사하지 않는다. 잘못된 값은 DB가 다 막아 주지도 않는다
+ * (numeric 컬럼은 문자열 "NaN"을 받아 NaN으로 저장한다). 그래서 쓰는 필드를 여기서 한 번에 검사한다.
+ */
+function assertValidItem(item: MolitItem): void {
+    const isInt = (value: unknown, min: number, max: number) =>
+        Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+    const isText = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+
+    const checks: [keyof MolitItem, boolean][] = [
+        ['sggCd', Number.isInteger(item.sggCd)],
+        ['umdNm', isText(item.umdNm)],
+        ['aptNm', isText(item.aptNm)],
+        ['excluUseAr', Number.isFinite(item.excluUseAr) && item.excluUseAr > 0],
+        ['floor', Number.isInteger(item.floor)],
+        ['dealAmount', typeof item.dealAmount === 'string'],
+        ['dealYear', isInt(item.dealYear, 2000, 2100)],
+        ['dealMonth', isInt(item.dealMonth, 1, 12)],
+        ['dealDay', isInt(item.dealDay, 1, 31)],
+        ['buildYear', item.buildYear === undefined || isInt(item.buildYear, 1900, 2100)],
+        ['cdealType', typeof item.cdealType === 'string'],
+    ];
+
+    for (const [field, ok] of checks) {
+        if (!ok) {
+            throw new Error(`거래 항목의 ${field} 값이 잘못됨: ${JSON.stringify(item[field])}`);
+        }
+    }
 }
 
 function parseDealAmount(text: string): number {
