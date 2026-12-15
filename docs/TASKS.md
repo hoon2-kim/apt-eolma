@@ -24,7 +24,9 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 - [x] T4b R4·R11 요청 조립(대화 이력·사용량 저장·캐싱) — 끝 조건: `ChatService` 단위 테스트(이력 경계: 2·11·12번째 질문, 다른 대화 메시지 제외 / 사용량 합산) 통과, DB의 assistant 메시지에 sql·토큰 사용량이 저장되는 e2e 통과, `ClaudeLlmClient` 요청의 도구 정의와 시스템 프롬프트 고정 부분 끝에 `cache_control`이 있는 단위 테스트 통과, `./check.sh` 통과
   - 메모: 가짜 LLM만 쓴다.
   - 메모: 이력 개수 제한은 `ConversationRepository.recentTurns()`의 SQL(`limit 턴×2`)에 있어, 이력 경계와 다른 대화 제외는 단위 대신 실제 DB e2e로 확인했다(가짜 저장소로는 제한을 흉내 낸 코드만 검사하게 된다). 이전 턴은 `답변\n\n(실행한 SQL: …)` 텍스트로 붙인다. 시스템 쪽 `cache_control`은 고정·날짜 블록을 아는 `buildSystemPrompt()`가 단다. Haiku 5.5 캐시 최소 길이는 512토큰이다.
-- [ ] T4c R4·R8 실제 Claude로 확인하고 기록 재생 — 끝 조건: 샘플 데이터로 실제 Claude에 시나리오 2(후속 질문)·3(별칭+비교)과 SQL 오류 1건을 수동으로 물어 `test/fixtures/claude/`에 저장, 재생 e2e(201 + 녹화와 같은 sql·rows·chart, 호출마다 보낸 messages가 녹화와 같음) 통과, `./check.sh` 통과
+- [x] T4c R4·R8 실제 Claude로 확인하고 기록 재생 — 끝 조건: 샘플 데이터로 실제 Claude에 시나리오 2(후속 질문)·3(별칭+비교)과 SQL 오류 1건을 수동으로 물어 `test/fixtures/claude/`에 저장, 재생 e2e(201 + 녹화와 같은 sql·rows·chart, 호출마다 보낸 messages가 녹화와 같음) 통과, `./check.sh` 통과
   - 메모: 요청 모양(이력·`cache_control`)이 최종이 된 뒤 한 번만 녹화하려고 마지막에 둔다. 녹화가 바뀌면 시나리오 1·4 재생도 다시 확인한다.
+  - 메모: 녹화 파일을 대화 단위(`turns`)로 바꿨다(후속 질문 녹화용). `record:claude <이름> "<질문>" ["<후속 질문>" ...]`. 캐시는 두 번째 호출부터 `cache_read_input_tokens` 2126으로 맞았다. 재생은 테스트 DB에서 SQL을 다시 돌리므로 `id`가 결과에 나오는 SQL(`SELECT *`)이나 전체 행 수처럼 개발 DB와 달라지는 결과는 녹화하지 않는다. SQL 오류 녹화는 질문에 `information_schema` 조회를 시켜 가드 거부를 일으켰다.
+  - 메모: 시나리오 2 후속 질문에서 Claude가 성동구를 조회한 뒤 비교하려고 마포구를 다시 조회해, 응답 `sql`·`rows`(마지막 성공 SQL)가 답변(성동구)과 어긋났다. 녹화는 그대로 두었다.
 - [ ] T5 R1 실거래가 적재(`MolitClient`, `IngestService`, `TradeRepository`, `ingest` 명령) — 시작할 때 실제 API(기본판·상세판)를 한 번씩 불러 응답 필드·거래 식별자·JSON 지원 여부를 확인하고 SPEC에 반영. 끝 조건: 응답→행 변환 단위 테스트(금액 파싱, 해제 거래 제외) 통과, 가짜 `MolitClient` e2e(페이지 크기 10 주입, 3페이지 25건 전부 적재 / 2회 실행 시 행 수 동일 / 같은 값 거래 2건 보존 / 해제 응답으로 재적재하면 그 행 제외 / 2페이지 실패 시 그 구·월 행 그대로 + exit 1) 통과, `./check.sh` 통과
 - [ ] T6 README와 실제 데이터 확인 — 끝 조건: `apps/api/README.md`에 실행 방법(docker compose, 마이그레이션, 샘플 데이터, ingest, 서버 실행)과 시나리오 4개 curl 예시가 있음. 실제 적재 데이터로 시나리오 4개를 실제 Claude에 물어 결과를 README에 기록. `./check.sh` 통과

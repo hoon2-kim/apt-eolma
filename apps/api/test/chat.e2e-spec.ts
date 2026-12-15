@@ -13,7 +13,7 @@ import { migrateToLatest } from '../src/db/migrate';
 import type { Database } from '../src/db/schema';
 import { LLM_CLIENT } from '../src/llm/llm.client';
 import { ScriptedLlmClient, finalAnswer, toolUse, withUsage } from './fakes/scripted-llm.client';
-import { loadClaudeRecording } from './fixtures/claude/recording';
+import { type ClaudeRecording, loadClaudeRecording } from './fixtures/claude/recording';
 
 const MONTHLY_SQL =
     "select to_char(deal_date, 'YYYY-MM') as month, count(*) as trade_count " +
@@ -338,35 +338,67 @@ describe('대화 API', () => {
     // 가짜 응답을 손으로 만들면 실제 응답 모양(thinking 블록, 구조화 출력 JSON)과 어긋나도 모르므로,
     // 실제 모양으로도 도구 루프·답변 파싱·chart 보정이 도는지 여기서 확인한다.
     describe('실제 Claude 응답 재생', () => {
-        it.each(['scenario1-average', 'scenario4-monthly'])(
-            '%s: 녹화된 응답으로 201 + 녹화 때와 같은 sql·rows·chart를 주고, 녹화 때와 같은 대화를 보낸다',
-            async (name) => {
-                const recording = loadClaudeRecording(name);
-                const id = await newConversation();
-                llm.script(...recording.calls.map((call) => call.response));
+        // 녹화 하나 = 대화 하나. 턴마다 녹화된 응답을 틀어 주고, 녹화 때와 같은 결과·같은 요청인지 본다.
+        // 앞 턴이 DB에 저장되어야 다음 턴의 이력이 녹화와 같아지므로 턴을 순서대로 같은 대화에 보낸다.
+        async function replay(name: string): Promise<ClaudeRecording> {
+            const recording = loadClaudeRecording(name);
+            const id = await newConversation();
+
+            for (const turn of recording.turns) {
+                llm.script(...turn.calls.map((call) => call.response));
 
                 const res = await request(app.getHttpServer())
                     .post(`/conversations/${id}/messages`)
-                    .send({ question: recording.question })
+                    .send({ question: turn.question })
                     .expect(201);
 
-                expect(recording.result.sql).not.toBeNull();
                 expect(res.body).toMatchObject({
-                    answer: recording.result.answer,
-                    sql: recording.result.sql,
-                    columns: recording.result.columns,
-                    rows: recording.result.rows,
-                    chart: recording.result.chart,
+                    answer: turn.result.answer,
+                    sql: turn.result.sql,
+                    columns: turn.result.columns,
+                    rows: turn.result.rows,
+                    chart: turn.result.chart,
                 });
-                expect(llm.requests).toHaveLength(recording.calls.length);
+                expect(llm.requests).toHaveLength(turn.calls.length);
 
-                // 가짜 LLM은 받은 요청과 상관없이 정해 둔 응답을 주므로, 이전 응답 블록이나
-                // tool_result가 빠져도 위 검사는 통과한다. 그래서 보낸 대화도 녹화와 같은지 본다.
+                // 가짜 LLM은 받은 요청과 상관없이 정해 둔 응답을 주므로, 이력·이전 응답 블록·tool_result가
+                // 빠져도 위 검사는 통과한다. 그래서 보낸 대화도 녹화와 같은지 본다.
                 // system은 오늘 날짜가 들어 있어 녹화일과 달라지므로 비교하지 않는다.
                 const sentMessages = llm.requests.map((req) => req.messages);
-                const recordedMessages = recording.calls.map((call) => call.request.messages);
+                const recordedMessages = turn.calls.map((call) => call.request.messages);
                 expect(sentMessages).toEqual(recordedMessages);
+            }
+
+            return recording;
+        }
+
+        it.each([
+            'scenario1-average',
+            'scenario2-follow-up',
+            'scenario3-alias',
+            'scenario4-monthly',
+        ])(
+            '%s: 턴마다 녹화 때와 같은 sql·rows·chart를 주고, 녹화 때와 같은 대화를 보낸다',
+            async (name) => {
+                const recording = await replay(name);
+
+                // 시나리오 녹화는 모두 조회에 성공해 답한 경우여야 의미가 있다
+                for (const turn of recording.turns) {
+                    expect(turn.result.sql).not.toBeNull();
+                }
             },
         );
+
+        it('sql-error: 실패한 run_sql을 is_error로 돌려준 뒤의 실제 응답도 같은 결과로 재생된다', async () => {
+            const recording = await replay('sql-error');
+
+            const toolResults = recording.turns
+                .flatMap((turn) => turn.calls)
+                .flatMap((call) => call.request.messages)
+                .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+                .filter((block) => block.type === 'tool_result');
+
+            expect(toolResults.some((block) => block.is_error === true)).toBe(true);
+        });
     });
 });

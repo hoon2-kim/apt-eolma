@@ -1,0 +1,548 @@
+{
+    "recordedAt": "2026-12-15T08:33:50.438Z",
+    "turns": [
+        {
+            "question": "마용성 중에 제일 많이 오른 곳은?",
+            "calls": [
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- SELECT 또는 WITH로 시작하는 문 하나만 쓴다. 세미콜론으로 여러 문을 잇지 않는다.\n- 결과는 최대 1000행까지만 돌아온다. 행이 많아질 것 같으면 GROUP BY로 묶는다.\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count).\n- 오류가 돌아오면 메시지를 읽고 SQL을 고쳐 다시 실행한다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수).\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-15(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "마용성 중에 제일 많이 오른 곳은?"
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블에 PostgreSQL SELECT 문 하나를 실행하고 결과 컬럼과 행(최대 1000행)을 돌려준다. 실패하면 오류 메시지를 돌려주니 고쳐서 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci3CiZ7VvhD6pA3MCTrfq",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "CAQSqAoKEAgUGAI4AUIIdGhpbmtpbmcSDFMHZIY0vxeYLHwsohoMzu58Ku2kspuRqcPvIjCJrguxv8Hdw/wo6gwmPmbVPRA7OXPmyd6igSZoVQDXJpNwDu3Ezpl/6+wBA1LX51gqxQku7JjnrACyzmx8b4pFx7jRGhJO8rvizJO9bNwErBRLQBcs+kDdGAaebRYp7dL7R/7B5ficO5hIzIZMXrSXryKqyoO0KAe9+p//BIsIRksyBxFoufjSwTg2lQKS2Uwgb2fuude5eJ5M2CuoNUMKt6i/6fTZCQHo+cMU+shu7oDWqD83GPRgGc1JDJvNldGq2NhFNmTwL48GY6aWwFDaj9YC6PYBro1y0MfjWD0zZJdKRQrarDJqAHsaRpmX0a64ykxSUcOiSiomVgclp0L9YNFvPQb/qoOpim060j4uWqbVgskRAn1iXgHDOXPchsDPhClBp4r0lKS/vTjm+/wOWhaaDOHAXf5UgVKEAWTcJMdhGcwwSsxJ5f3X51VaNLUW0AzRdUKrbTCHaLRI3tJP5xXNV0N6PQAKh88rT22lY4XosCPHg88jkSjVrRngenN9ugmR908WMVAFgl771orVAS1ZepniT/G02oMQWYzYrIkv+XfAR8LdzeNA95zgvU94nHlycHsX/SiAVQ0uo5MaOlImyDMh3IV96Q9ZX3a43zesezivIVSPFPt7Upl/4L+pH+Q0xWduN6BemzHQr+AbGvx2FDomvaq0bDJEYDY0EhpsmKFEiv+D1Hu0y9Wrd0WXfeyByKr0bRUNeuv9yLF9ennAKVCGO7+JQE8iMqLBfjWnTh24b2BgHvD0pVU7eDQvD6SZddVmYmvCyXYgTljFYKUGg57cavWhFR3utD9ReeC9YujLHSDzvkXqGYz0EO8Mnc4Sic/YWUdGqFHWlJ23mVw3TdIwWdWak3Oc28hhZWEW/kL2n62EMg1a9yn/Rjl0wqj9ATiJljFMcC9pD8J5+GkqyR1FBsS6SajDEskcKMIibaalV5LxFPn3+HSwRCYbNPWhKF+4CjK4Rhs0xl6XXDAs+w30MI+U4wiw5he5+iBiXNqXEnAxlloCT4iB/dVBZVId2kbeHf55uWOg7wYryJDbBIlnzU2p7M9/mGPs4ZiBVB5PtD2VwPHRy6ZfxEbW7d/KuUSYkfd26F6/IruVKK+hScCbtcrzlYRyXfScJ5Jj+DOhdhW1vzPxTqwWEBHjzHsNTNhKrTdB7UQLpaFc8jco2K3ftGYh9X3c3aBHxML5T0DrZesl4zryi93OURC8zn7bfH8aGX4+eHBUmZ/mxW0obb+Z1hgkt/ZiQTZp4/09SuhbaOsWtseFas2DquhX4C8V08/XYoXxpmN6aJOc1UiTYFh2z6lKkS4kaVUHiBCvrwLlrYquUrfFUmjzYDGopuyYLet+e8C3D5kLi3iJ8ed2DknDSk6STzqfZ0jthR4IYAtVTm1up8wmioZEuHpNsmGPrmovcC61nYD9rG+nkzxDOiFL5dzNMV5NZuuIx14tWTVT8mt/tWFbGdJ3bZg+UWeo09MdSsBZIZTjmWXMp1+9maTUpnk7UzxV3HQtUmHZ8Z8wfs4Ktj6pHTrDkXnV3AoaYf/rtpKZiJc85+clGa8OoUb3Jp5mW7r+P0p7f9DCxVDQWnqd/dp+W/9XSyyktynwpe9mNtLLKcTV+afRXNOOIRXhWQfxmfdvafRL2lJ5QhSoI6jBv45eawcfxaR7X6M4y/0QuFkoYaQ2DBBpUjIoYlVX7MUYAQ=="
+                            },
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_01NJfH2aYMvCwucAuhBHtZoK",
+                                "name": "run_sql",
+                                "input": {
+                                    "sql": "WITH per AS (SELECT sgg_name, CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN 'recent' WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN 'prior' END AS period, deal_amount / exclusive_area AS per_sqm FROM apt_trade WHERE sgg_name IN ('마포구', '용산구', '성동구') AND exclusive_area > 0) SELECT sgg_name, ROUND(AVG(CASE WHEN period = 'prior' THEN per_sqm END)::numeric, 1) AS prior_avg_per_sqm, ROUND(AVG(CASE WHEN period = 'recent' THEN per_sqm END)::numeric, 1) AS recent_avg_per_sqm, ROUND(((AVG(CASE WHEN period = 'recent' THEN per_sqm END) / AVG(CASE WHEN period = 'prior' THEN per_sqm END) - 1) * 100)::numeric, 2) AS change_pct, COUNT(CASE WHEN period = 'prior' THEN 1 END) AS prior_count, COUNT(CASE WHEN period = 'recent' THEN 1 END) AS recent_count FROM per WHERE period IS NOT NULL GROUP BY sgg_name ORDER BY change_pct DESC NULLS LAST\""
+                                },
+                                "caller": {
+                                    "type": "direct"
+                                }
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "tool_use",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 118,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2126,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 891,
+                            "output_tokens_details": {
+                                "thinking_tokens": 336
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                },
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- SELECT 또는 WITH로 시작하는 문 하나만 쓴다. 세미콜론으로 여러 문을 잇지 않는다.\n- 결과는 최대 1000행까지만 돌아온다. 행이 많아질 것 같으면 GROUP BY로 묶는다.\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count).\n- 오류가 돌아오면 메시지를 읽고 SQL을 고쳐 다시 실행한다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수).\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-15(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "마용성 중에 제일 많이 오른 곳은?"
+                            },
+                            {
+                                "role": "assistant",
+                                "content": [
+                                    {
+                                        "type": "thinking",
+                                        "thinking": "",
+                                        "signature": "CAQSqAoKEAgUGAI4AUIIdGhpbmtpbmcSDFMHZIY0vxeYLHwsohoMzu58Ku2kspuRqcPvIjCJrguxv8Hdw/wo6gwmPmbVPRA7OXPmyd6igSZoVQDXJpNwDu3Ezpl/6+wBA1LX51gqxQku7JjnrACyzmx8b4pFx7jRGhJO8rvizJO9bNwErBRLQBcs+kDdGAaebRYp7dL7R/7B5ficO5hIzIZMXrSXryKqyoO0KAe9+p//BIsIRksyBxFoufjSwTg2lQKS2Uwgb2fuude5eJ5M2CuoNUMKt6i/6fTZCQHo+cMU+shu7oDWqD83GPRgGc1JDJvNldGq2NhFNmTwL48GY6aWwFDaj9YC6PYBro1y0MfjWD0zZJdKRQrarDJqAHsaRpmX0a64ykxSUcOiSiomVgclp0L9YNFvPQb/qoOpim060j4uWqbVgskRAn1iXgHDOXPchsDPhClBp4r0lKS/vTjm+/wOWhaaDOHAXf5UgVKEAWTcJMdhGcwwSsxJ5f3X51VaNLUW0AzRdUKrbTCHaLRI3tJP5xXNV0N6PQAKh88rT22lY4XosCPHg88jkSjVrRngenN9ugmR908WMVAFgl771orVAS1ZepniT/G02oMQWYzYrIkv+XfAR8LdzeNA95zgvU94nHlycHsX/SiAVQ0uo5MaOlImyDMh3IV96Q9ZX3a43zesezivIVSPFPt7Upl/4L+pH+Q0xWduN6BemzHQr+AbGvx2FDomvaq0bDJEYDY0EhpsmKFEiv+D1Hu0y9Wrd0WXfeyByKr0bRUNeuv9yLF9ennAKVCGO7+JQE8iMqLBfjWnTh24b2BgHvD0pVU7eDQvD6SZddVmYmvCyXYgTljFYKUGg57cavWhFR3utD9ReeC9YujLHSDzvkXqGYz0EO8Mnc4Sic/YWUdGqFHWlJ23mVw3TdIwWdWak3Oc28hhZWEW/kL2n62EMg1a9yn/Rjl0wqj9ATiJljFMcC9pD8J5+GkqyR1FBsS6SajDEskcKMIibaalV5LxFPn3+HSwRCYbNPWhKF+4CjK4Rhs0xl6XXDAs+w30MI+U4wiw5he5+iBiXNqXEnAxlloCT4iB/dVBZVId2kbeHf55uWOg7wYryJDbBIlnzU2p7M9/mGPs4ZiBVB5PtD2VwPHRy6ZfxEbW7d/KuUSYkfd26F6/IruVKK+hScCbtcrzlYRyXfScJ5Jj+DOhdhW1vzPxTqwWEBHjzHsNTNhKrTdB7UQLpaFc8jco2K3ftGYh9X3c3aBHxML5T0DrZesl4zryi93OURC8zn7bfH8aGX4+eHBUmZ/mxW0obb+Z1hgkt/ZiQTZp4/09SuhbaOsWtseFas2DquhX4C8V08/XYoXxpmN6aJOc1UiTYFh2z6lKkS4kaVUHiBCvrwLlrYquUrfFUmjzYDGopuyYLet+e8C3D5kLi3iJ8ed2DknDSk6STzqfZ0jthR4IYAtVTm1up8wmioZEuHpNsmGPrmovcC61nYD9rG+nkzxDOiFL5dzNMV5NZuuIx14tWTVT8mt/tWFbGdJ3bZg+UWeo09MdSsBZIZTjmWXMp1+9maTUpnk7UzxV3HQtUmHZ8Z8wfs4Ktj6pHTrDkXnV3AoaYf/rtpKZiJc85+clGa8OoUb3Jp5mW7r+P0p7f9DCxVDQWnqd/dp+W/9XSyyktynwpe9mNtLLKcTV+afRXNOOIRXhWQfxmfdvafRL2lJ5QhSoI6jBv45eawcfxaR7X6M4y/0QuFkoYaQ2DBBpUjIoYlVX7MUYAQ=="
+                                    },
+                                    {
+                                        "type": "tool_use",
+                                        "id": "toolu_01NJfH2aYMvCwucAuhBHtZoK",
+                                        "name": "run_sql",
+                                        "input": {
+                                            "sql": "WITH per AS (SELECT sgg_name, CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN 'recent' WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN 'prior' END AS period, deal_amount / exclusive_area AS per_sqm FROM apt_trade WHERE sgg_name IN ('마포구', '용산구', '성동구') AND exclusive_area > 0) SELECT sgg_name, ROUND(AVG(CASE WHEN period = 'prior' THEN per_sqm END)::numeric, 1) AS prior_avg_per_sqm, ROUND(AVG(CASE WHEN period = 'recent' THEN per_sqm END)::numeric, 1) AS recent_avg_per_sqm, ROUND(((AVG(CASE WHEN period = 'recent' THEN per_sqm END) / AVG(CASE WHEN period = 'prior' THEN per_sqm END) - 1) * 100)::numeric, 2) AS change_pct, COUNT(CASE WHEN period = 'prior' THEN 1 END) AS prior_count, COUNT(CASE WHEN period = 'recent' THEN 1 END) AS recent_count FROM per WHERE period IS NOT NULL GROUP BY sgg_name ORDER BY change_pct DESC NULLS LAST\""
+                                        },
+                                        "caller": {
+                                            "type": "direct"
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": "toolu_01NJfH2aYMvCwucAuhBHtZoK",
+                                        "content": "SQL 문법 오류: unterminated quoted identifier at or near \"\"\"",
+                                        "is_error": true
+                                    }
+                                ]
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블에 PostgreSQL SELECT 문 하나를 실행하고 결과 컬럼과 행(최대 1000행)을 돌려준다. 실패하면 오류 메시지를 돌려주니 고쳐서 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci3Cis7DyrHuPCJGvWmH8",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "CAQS7gYKEAgUGAI4AUIIdGhpbmtpbmcSDA+tM/1hIPv4iNFjaxoMsFrLRmCjVHDLX+/+IjAZ41bXTgWjXaOJMfCXg/bYGPOjxTk0Srzz5ano4Lg34xNeDlDzTLi1W+K8/NjuuPQqiwa1PC2cUi7l8iBmBH2295HGW8cxJqNTl6X0evu+ll40HCuqGm98VFFVfsE6/jorM2YBwpdUhUCsyx+GSPGQvXElckQIantty64I5ftsiQ4aFWcn6XLNi54nHUCqOTt8b7n8WhLDFgnKVWG/pREi9YKTf2m9Q5j8Hgdpnna0kFAx41JNJgCVWi4CGx9g3+k4S3VTvhAfHY2n7Zz68GFgeqF0/92PwKmEz0Y+pS1/hWE+Vjv+eenbfoEjCWrKifQX0EJq67rLyRlSa7RWP3XoqKf2VhsQe3MK+8gkzH7C+8N4L+xXFGh/qxU0LibKsQLgYON76ZAyKvza735Kp6GjSUXNpa6WvK/0Hek4n2hRXosamk7k9ZW7sz3p6Pj4pyL0p5QWqy/SgT1TZ9DycrBRj4/67YkScalXmlVaqEiNK/BnbzvWRLJM+HebCll/ZUd9pv00XyKOrWLyzk2Dgj0zeLy1yQVZMUNFkn7eoBJQwIg+TU4lEnxeZ5wVzZ3jlAoScutr6V29mHpWIwav7rk2FrZUf2KCpiBM5e9WjhQQ9jOzWhiuT4XTFxcjnESROM80dPyemQNbqVqFuUa7EEdEuDXknt4GsjdNGNml15AdTMGpeZ1uQE5T1mK8UpWHPGZzafBhRGpbAaWPH1ardJTyYOLGjfAZlFVvqsq0ThS6kx+UfBcKRAhA1EHhYsI8T627hDYXKwJcjvcWnqM1KaNo3A8fCbG+OaVURyE+RsGGdWOy4bjVy7wr2kwa6oTGA5cOO0m44hDXbNut2ia/eXDQzBkNEZMywZRriuYsTRivpt4WTqgfgxI+HNCM6CNcKPMEiYXh+f1XCQWjimwfKd34eJL3+PUXXUytdnlnUU8LOa5TuQPpZJz9/DbMuQ7v9nOb6R3q53onlpH+v/8WvpLgnrKBQqTPKffnWRAwT7KXrBHQpCL78z+rYXYL0RIQtbGWTCIrRJuU2Jo23npX4qVNaq4uxK/1TGVoiEo07HpDb6taCpjtr2XE1D8tqswU+YEpazcNM/mxSObfCyAtshgB"
+                            },
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_01PNETXBwSaUHCspryVf5hjw",
+                                "name": "run_sql",
+                                "input": {
+                                    "sql": "SELECT sgg_name, ROUND(AVG(CASE WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN deal_amount::numeric / exclusive_area END), 1) AS prior_avg_per_sqm, ROUND(AVG(CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN deal_amount::numeric / exclusive_area END), 1) AS recent_avg_per_sqm, COUNT(CASE WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN 1 END) AS prior_count, COUNT(CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN 1 END) AS recent_count FROM apt_trade WHERE sgg_name IN ('마포구', '용산구', '성동구') AND exclusive_area > 0 GROUP BY sgg_name"
+                                },
+                                "caller": {
+                                    "type": "direct"
+                                }
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "tool_use",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 1046,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2126,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 496,
+                            "output_tokens_details": {
+                                "thinking_tokens": 78
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                },
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- SELECT 또는 WITH로 시작하는 문 하나만 쓴다. 세미콜론으로 여러 문을 잇지 않는다.\n- 결과는 최대 1000행까지만 돌아온다. 행이 많아질 것 같으면 GROUP BY로 묶는다.\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count).\n- 오류가 돌아오면 메시지를 읽고 SQL을 고쳐 다시 실행한다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수).\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-15(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "마용성 중에 제일 많이 오른 곳은?"
+                            },
+                            {
+                                "role": "assistant",
+                                "content": [
+                                    {
+                                        "type": "thinking",
+                                        "thinking": "",
+                                        "signature": "CAQSqAoKEAgUGAI4AUIIdGhpbmtpbmcSDFMHZIY0vxeYLHwsohoMzu58Ku2kspuRqcPvIjCJrguxv8Hdw/wo6gwmPmbVPRA7OXPmyd6igSZoVQDXJpNwDu3Ezpl/6+wBA1LX51gqxQku7JjnrACyzmx8b4pFx7jRGhJO8rvizJO9bNwErBRLQBcs+kDdGAaebRYp7dL7R/7B5ficO5hIzIZMXrSXryKqyoO0KAe9+p//BIsIRksyBxFoufjSwTg2lQKS2Uwgb2fuude5eJ5M2CuoNUMKt6i/6fTZCQHo+cMU+shu7oDWqD83GPRgGc1JDJvNldGq2NhFNmTwL48GY6aWwFDaj9YC6PYBro1y0MfjWD0zZJdKRQrarDJqAHsaRpmX0a64ykxSUcOiSiomVgclp0L9YNFvPQb/qoOpim060j4uWqbVgskRAn1iXgHDOXPchsDPhClBp4r0lKS/vTjm+/wOWhaaDOHAXf5UgVKEAWTcJMdhGcwwSsxJ5f3X51VaNLUW0AzRdUKrbTCHaLRI3tJP5xXNV0N6PQAKh88rT22lY4XosCPHg88jkSjVrRngenN9ugmR908WMVAFgl771orVAS1ZepniT/G02oMQWYzYrIkv+XfAR8LdzeNA95zgvU94nHlycHsX/SiAVQ0uo5MaOlImyDMh3IV96Q9ZX3a43zesezivIVSPFPt7Upl/4L+pH+Q0xWduN6BemzHQr+AbGvx2FDomvaq0bDJEYDY0EhpsmKFEiv+D1Hu0y9Wrd0WXfeyByKr0bRUNeuv9yLF9ennAKVCGO7+JQE8iMqLBfjWnTh24b2BgHvD0pVU7eDQvD6SZddVmYmvCyXYgTljFYKUGg57cavWhFR3utD9ReeC9YujLHSDzvkXqGYz0EO8Mnc4Sic/YWUdGqFHWlJ23mVw3TdIwWdWak3Oc28hhZWEW/kL2n62EMg1a9yn/Rjl0wqj9ATiJljFMcC9pD8J5+GkqyR1FBsS6SajDEskcKMIibaalV5LxFPn3+HSwRCYbNPWhKF+4CjK4Rhs0xl6XXDAs+w30MI+U4wiw5he5+iBiXNqXEnAxlloCT4iB/dVBZVId2kbeHf55uWOg7wYryJDbBIlnzU2p7M9/mGPs4ZiBVB5PtD2VwPHRy6ZfxEbW7d/KuUSYkfd26F6/IruVKK+hScCbtcrzlYRyXfScJ5Jj+DOhdhW1vzPxTqwWEBHjzHsNTNhKrTdB7UQLpaFc8jco2K3ftGYh9X3c3aBHxML5T0DrZesl4zryi93OURC8zn7bfH8aGX4+eHBUmZ/mxW0obb+Z1hgkt/ZiQTZp4/09SuhbaOsWtseFas2DquhX4C8V08/XYoXxpmN6aJOc1UiTYFh2z6lKkS4kaVUHiBCvrwLlrYquUrfFUmjzYDGopuyYLet+e8C3D5kLi3iJ8ed2DknDSk6STzqfZ0jthR4IYAtVTm1up8wmioZEuHpNsmGPrmovcC61nYD9rG+nkzxDOiFL5dzNMV5NZuuIx14tWTVT8mt/tWFbGdJ3bZg+UWeo09MdSsBZIZTjmWXMp1+9maTUpnk7UzxV3HQtUmHZ8Z8wfs4Ktj6pHTrDkXnV3AoaYf/rtpKZiJc85+clGa8OoUb3Jp5mW7r+P0p7f9DCxVDQWnqd/dp+W/9XSyyktynwpe9mNtLLKcTV+afRXNOOIRXhWQfxmfdvafRL2lJ5QhSoI6jBv45eawcfxaR7X6M4y/0QuFkoYaQ2DBBpUjIoYlVX7MUYAQ=="
+                                    },
+                                    {
+                                        "type": "tool_use",
+                                        "id": "toolu_01NJfH2aYMvCwucAuhBHtZoK",
+                                        "name": "run_sql",
+                                        "input": {
+                                            "sql": "WITH per AS (SELECT sgg_name, CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN 'recent' WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN 'prior' END AS period, deal_amount / exclusive_area AS per_sqm FROM apt_trade WHERE sgg_name IN ('마포구', '용산구', '성동구') AND exclusive_area > 0) SELECT sgg_name, ROUND(AVG(CASE WHEN period = 'prior' THEN per_sqm END)::numeric, 1) AS prior_avg_per_sqm, ROUND(AVG(CASE WHEN period = 'recent' THEN per_sqm END)::numeric, 1) AS recent_avg_per_sqm, ROUND(((AVG(CASE WHEN period = 'recent' THEN per_sqm END) / AVG(CASE WHEN period = 'prior' THEN per_sqm END) - 1) * 100)::numeric, 2) AS change_pct, COUNT(CASE WHEN period = 'prior' THEN 1 END) AS prior_count, COUNT(CASE WHEN period = 'recent' THEN 1 END) AS recent_count FROM per WHERE period IS NOT NULL GROUP BY sgg_name ORDER BY change_pct DESC NULLS LAST\""
+                                        },
+                                        "caller": {
+                                            "type": "direct"
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": "toolu_01NJfH2aYMvCwucAuhBHtZoK",
+                                        "content": "SQL 문법 오류: unterminated quoted identifier at or near \"\"\"",
+                                        "is_error": true
+                                    }
+                                ]
+                            },
+                            {
+                                "role": "assistant",
+                                "content": [
+                                    {
+                                        "type": "thinking",
+                                        "thinking": "",
+                                        "signature": "CAQS7gYKEAgUGAI4AUIIdGhpbmtpbmcSDA+tM/1hIPv4iNFjaxoMsFrLRmCjVHDLX+/+IjAZ41bXTgWjXaOJMfCXg/bYGPOjxTk0Srzz5ano4Lg34xNeDlDzTLi1W+K8/NjuuPQqiwa1PC2cUi7l8iBmBH2295HGW8cxJqNTl6X0evu+ll40HCuqGm98VFFVfsE6/jorM2YBwpdUhUCsyx+GSPGQvXElckQIantty64I5ftsiQ4aFWcn6XLNi54nHUCqOTt8b7n8WhLDFgnKVWG/pREi9YKTf2m9Q5j8Hgdpnna0kFAx41JNJgCVWi4CGx9g3+k4S3VTvhAfHY2n7Zz68GFgeqF0/92PwKmEz0Y+pS1/hWE+Vjv+eenbfoEjCWrKifQX0EJq67rLyRlSa7RWP3XoqKf2VhsQe3MK+8gkzH7C+8N4L+xXFGh/qxU0LibKsQLgYON76ZAyKvza735Kp6GjSUXNpa6WvK/0Hek4n2hRXosamk7k9ZW7sz3p6Pj4pyL0p5QWqy/SgT1TZ9DycrBRj4/67YkScalXmlVaqEiNK/BnbzvWRLJM+HebCll/ZUd9pv00XyKOrWLyzk2Dgj0zeLy1yQVZMUNFkn7eoBJQwIg+TU4lEnxeZ5wVzZ3jlAoScutr6V29mHpWIwav7rk2FrZUf2KCpiBM5e9WjhQQ9jOzWhiuT4XTFxcjnESROM80dPyemQNbqVqFuUa7EEdEuDXknt4GsjdNGNml15AdTMGpeZ1uQE5T1mK8UpWHPGZzafBhRGpbAaWPH1ardJTyYOLGjfAZlFVvqsq0ThS6kx+UfBcKRAhA1EHhYsI8T627hDYXKwJcjvcWnqM1KaNo3A8fCbG+OaVURyE+RsGGdWOy4bjVy7wr2kwa6oTGA5cOO0m44hDXbNut2ia/eXDQzBkNEZMywZRriuYsTRivpt4WTqgfgxI+HNCM6CNcKPMEiYXh+f1XCQWjimwfKd34eJL3+PUXXUytdnlnUU8LOa5TuQPpZJz9/DbMuQ7v9nOb6R3q53onlpH+v/8WvpLgnrKBQqTPKffnWRAwT7KXrBHQpCL78z+rYXYL0RIQtbGWTCIrRJuU2Jo23npX4qVNaq4uxK/1TGVoiEo07HpDb6taCpjtr2XE1D8tqswU+YEpazcNM/mxSObfCyAtshgB"
+                                    },
+                                    {
+                                        "type": "tool_use",
+                                        "id": "toolu_01PNETXBwSaUHCspryVf5hjw",
+                                        "name": "run_sql",
+                                        "input": {
+                                            "sql": "SELECT sgg_name, ROUND(AVG(CASE WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN deal_amount::numeric / exclusive_area END), 1) AS prior_avg_per_sqm, ROUND(AVG(CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN deal_amount::numeric / exclusive_area END), 1) AS recent_avg_per_sqm, COUNT(CASE WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN 1 END) AS prior_count, COUNT(CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN 1 END) AS recent_count FROM apt_trade WHERE sgg_name IN ('마포구', '용산구', '성동구') AND exclusive_area > 0 GROUP BY sgg_name"
+                                        },
+                                        "caller": {
+                                            "type": "direct"
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": "toolu_01PNETXBwSaUHCspryVf5hjw",
+                                        "content": "{\"columns\":[\"sgg_name\",\"prior_avg_per_sqm\",\"recent_avg_per_sqm\",\"prior_count\",\"recent_count\"],\"rows\":[{\"sgg_name\":\"마포구\",\"prior_avg_per_sqm\":\"1496.4\",\"recent_avg_per_sqm\":\"1549.5\",\"prior_count\":48,\"recent_count\":46},{\"sgg_name\":\"성동구\",\"prior_avg_per_sqm\":\"1443.0\",\"recent_avg_per_sqm\":\"1494.2\",\"prior_count\":48,\"recent_count\":46},{\"sgg_name\":\"용산구\",\"prior_avg_per_sqm\":\"1710.2\",\"recent_avg_per_sqm\":\"1770.8\",\"prior_count\":48,\"recent_count\":46}]}"
+                                    }
+                                ]
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블에 PostgreSQL SELECT 문 하나를 실행하고 결과 컬럼과 행(최대 1000행)을 돌려준다. 실패하면 오류 메시지를 돌려주니 고쳐서 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci3Cj1tpMkjs1v4GueUPG",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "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"
+                            },
+                            {
+                                "type": "text",
+                                "text": "{\"answer\":\"마용성 세 곳의 상승률은 거의 같아서 한 곳을 꼽기 어렵습니다. 계산 기준은 최근 12개월(2025-12-15~2026-12-15)과 직전 12개월(2024-12-15~2025-12-14)의 ㎡당 평균 거래가이고, 전용면적 조건은 없습니다. 결과는 다음과 같습니다. 마포구 약 +3.55%(1,496.4만 원 → 1,549.5만 원/㎡, 거래 48건 → 46건), 성동구 약 +3.55%(1,443.0만 원 → 1,494.2만 원/㎡, 거래 48건 → 46건), 용산구 약 +3.54%(1,710.2만 원 → 1,770.8만 원/㎡, 거래 48건 → 46건)입니다. 세 곳 모두 약 3.5% 상승으로 차이가 0.01%p 수준입니다. 용산구는 ㎡당 가격이 가장 높습니다. 이 수치는 기간마다 거래된 단지 구성이 달라 나온 ㎡당 평균가 변화이며, 집값이 실제로 가장 많이 올랐다고 단정할 수 없습니다.\",\"chart\":{\"type\":\"bar\",\"x\":\"sgg_name\",\"y\":\"recent_avg_per_sqm\"}}"
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "end_turn",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 1795,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2126,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 1286,
+                            "output_tokens_details": {
+                                "thinking_tokens": 814
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                }
+            ],
+            "result": {
+                "answer": "마용성 세 곳의 상승률은 거의 같아서 한 곳을 꼽기 어렵습니다. 계산 기준은 최근 12개월(2025-12-15~2026-12-15)과 직전 12개월(2024-12-15~2025-12-14)의 ㎡당 평균 거래가이고, 전용면적 조건은 없습니다. 결과는 다음과 같습니다. 마포구 약 +3.55%(1,496.4만 원 → 1,549.5만 원/㎡, 거래 48건 → 46건), 성동구 약 +3.55%(1,443.0만 원 → 1,494.2만 원/㎡, 거래 48건 → 46건), 용산구 약 +3.54%(1,710.2만 원 → 1,770.8만 원/㎡, 거래 48건 → 46건)입니다. 세 곳 모두 약 3.5% 상승으로 차이가 0.01%p 수준입니다. 용산구는 ㎡당 가격이 가장 높습니다. 이 수치는 기간마다 거래된 단지 구성이 달라 나온 ㎡당 평균가 변화이며, 집값이 실제로 가장 많이 올랐다고 단정할 수 없습니다.",
+                "sql": "SELECT sgg_name, ROUND(AVG(CASE WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN deal_amount::numeric / exclusive_area END), 1) AS prior_avg_per_sqm, ROUND(AVG(CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN deal_amount::numeric / exclusive_area END), 1) AS recent_avg_per_sqm, COUNT(CASE WHEN deal_date >= DATE '2024-12-15' AND deal_date < DATE '2025-12-15' THEN 1 END) AS prior_count, COUNT(CASE WHEN deal_date >= DATE '2025-12-15' AND deal_date <= DATE '2026-12-15' THEN 1 END) AS recent_count FROM apt_trade WHERE sgg_name IN ('마포구', '용산구', '성동구') AND exclusive_area > 0 GROUP BY sgg_name",
+                "columns": [
+                    "sgg_name",
+                    "prior_avg_per_sqm",
+                    "recent_avg_per_sqm",
+                    "prior_count",
+                    "recent_count"
+                ],
+                "rows": [
+                    {
+                        "sgg_name": "마포구",
+                        "prior_avg_per_sqm": "1496.4",
+                        "recent_avg_per_sqm": "1549.5",
+                        "prior_count": 48,
+                        "recent_count": 46
+                    },
+                    {
+                        "sgg_name": "성동구",
+                        "prior_avg_per_sqm": "1443.0",
+                        "recent_avg_per_sqm": "1494.2",
+                        "prior_count": 48,
+                        "recent_count": 46
+                    },
+                    {
+                        "sgg_name": "용산구",
+                        "prior_avg_per_sqm": "1710.2",
+                        "recent_avg_per_sqm": "1770.8",
+                        "prior_count": 48,
+                        "recent_count": 46
+                    }
+                ],
+                "chart": {
+                    "type": "bar",
+                    "x": "sgg_name",
+                    "y": "recent_avg_per_sqm"
+                },
+                "usage": {
+                    "input_tokens": 2959,
+                    "output_tokens": 2673,
+                    "cache_read_input_tokens": 6378,
+                    "cache_creation_input_tokens": 0
+                }
+            }
+        }
+    ]
+}

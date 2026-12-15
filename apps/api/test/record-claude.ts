@@ -1,9 +1,11 @@
 /**
- * 실제 Claude에 질문 하나를 보내고, 오간 요청·응답을 test/fixtures/claude/<이름>.json으로 저장하는 수동 도구.
+ * 실제 Claude에 질문을 보내고, 오간 요청·응답을 test/fixtures/claude/<이름>.json으로 저장하는 수동 도구.
+ * 질문을 여러 개 주면 한 대화 안에서 차례로 묻는다(후속 질문의 이력까지 녹화하려고).
  *
  * 실행(비용이 든다. 자동 테스트에서는 부르지 않는다):
- *   pnpm --filter api record:claude <이름> "<질문>"
+ *   pnpm --filter api record:claude <이름> "<질문>" ["<후속 질문>" ...]
  *   예) pnpm --filter api record:claude scenario1-average "작년 마포구 84㎡ 평균 거래가는?"
+ *   예) pnpm --filter api record:claude scenario2-follow-up "작년 마포구 84㎡ 평균 거래가는?" "그럼 성동구는?"
  * 저장한 뒤 `pnpm --filter api format`으로 JSON 줄바꿈을 Prettier 형식에 맞춘다(안 하면 lint가 실패한다).
  * .env의 ANTHROPIC_API_KEY와 개발 DB(DATABASE_URL·DATABASE_READONLY_URL, 샘플 데이터 적재)를 쓴다.
  *
@@ -23,7 +25,7 @@ import { createDb } from '../src/db/database.module';
 import { ClaudeLlmClient, type LlmEffort } from '../src/llm/llm.client';
 import { SqlGuard } from '../src/sql/sql-guard';
 import { TradeQueryRepository } from '../src/sql/trade-query.repository';
-import type { ClaudeCall, ClaudeRecording } from './fixtures/claude/recording';
+import type { ClaudeCall, ClaudeRecording, ClaudeTurn } from './fixtures/claude/recording';
 
 function recordingSdk(calls: ClaudeCall[]): Anthropic {
     const sdk = new Anthropic();
@@ -45,9 +47,9 @@ function recordingSdk(calls: ClaudeCall[]): Anthropic {
 }
 
 async function main() {
-    const [name, question] = process.argv.slice(2);
-    if (!name || !question) {
-        throw new Error('사용법: record:claude <이름> "<질문>"');
+    const [name, ...questions] = process.argv.slice(2);
+    if (!name || questions.length === 0) {
+        throw new Error('사용법: record:claude <이름> "<질문>" ["<후속 질문>" ...]');
     }
 
     const calls: ClaudeCall[] = [];
@@ -66,19 +68,23 @@ async function main() {
 
     try {
         const id = await chat.createConversation();
-        const result = await chat.ask(id, question);
+        const turns: ClaudeTurn[] = [];
 
-        const recording: ClaudeRecording = {
-            question,
-            recordedAt: new Date().toISOString(),
-            calls,
-            result,
-        };
+        for (const question of questions) {
+            // recordingSdk가 calls에 쌓으므로, 턴마다 비워서 그 질문의 호출만 담는다
+            calls.length = 0;
+            const result = await chat.ask(id, question);
+
+            turns.push({ question, calls: [...calls], result });
+            console.log(`「${question}」 Claude 호출 ${calls.length}번`);
+            console.log(JSON.stringify(result, null, 4));
+        }
+
+        const recording: ClaudeRecording = { recordedAt: new Date().toISOString(), turns };
         const path = join(__dirname, 'fixtures/claude', `${name}.json`);
         writeFileSync(path, JSON.stringify(recording, null, 4) + '\n');
 
-        console.log(`저장: ${path} (Claude 호출 ${calls.length}번)`);
-        console.log(JSON.stringify(result, null, 4));
+        console.log(`저장: ${path}`);
     } finally {
         await db.destroy();
         await readonlyPool.end();
