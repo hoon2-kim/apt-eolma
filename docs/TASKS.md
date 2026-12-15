@@ -36,8 +36,9 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 - [x] T5a R1 국토부 API 확인과 `MolitClient` — 실제 API(기본판·상세판)를 구·월 하나씩 불러 응답 필드명·거래 식별자·해제 필드·JSON 지원 여부를 확인하고 SPEC에 반영한다. 상세판 응답 한 페이지를 `test/fixtures/molit/`에 저장(키 값은 빼고). `MolitClient`는 구·월·페이지를 받아 HTTP로 부르고 `totalCount`와 거래 항목 목록을 돌려준다. 끝 조건: 녹화 응답으로 `totalCount`·항목 수·필드를 읽는 `MolitClient` 파싱 단위 테스트 통과, SPEC의 실거래가 원천 행에 확인한 필드가 있음, `./check.sh` 통과
   - 메모: 원래 T5 하나였으나 리뷰하기 쉬운 크기로 T5a·T5b·T5c로 나눴다. 실제 국토부 호출은 이 작업에서만 수동으로 하고(사용자 `MOLIT_API_KEY`), 자동 테스트는 녹화 파일만 쓴다. 응답이 XML뿐이고 파서 라이브러리가 필요하면 설치 전에 사용자 승인을 받는다.
   - 메모: `_type=json`이 되어 XML 파서 없이 끝났다. 키는 이미 인코딩된 형태라 다시 인코딩하면 403(`SERVICE_KEY_IS_NOT_REGISTERED_ERROR`)이 난다. 항목 1건이면 `item`이 객체, 0건·마지막 페이지 너머면 `items: ""`로 와서 `parseMolitResponse`가 배열로 맞춘다. 금액은 앞 공백 없이 `"65,400"`으로 온다. 해제 거래는 마포구 2025-11 96건 중 6건(`cdealType: "O"`, `cdealDay`에 해제일). 녹화는 `test/fixtures/molit/`의 실제 응답 3개(해제 2건이 든 10건 페이지, 1건, 0건)다. 요청에 15초 제한 시간을 두었다(탐색 중 연결 시간 초과가 한 번 났다).
-- [ ] T5b R1 응답→행 변환(`IngestService`의 변환 함수) — 끝 조건: 단위 테스트(금액 `"82,500"` → `82500`, 해제 거래(`cdealType`이 `O`) 제외, 연·월·일 필드 → `deal_date` `YYYY-MM-DD`, 전용면적은 반올림하지 않은 문자열 그대로, 구 코드 → 구 이름) 통과, `./check.sh` 통과
+- [x] T5b R1 응답→행 변환(`IngestService`의 변환 함수) — 끝 조건: 단위 테스트(금액 `"82,500"` → `82500`, 해제 거래(`cdealType`이 `O`) 제외, 연·월·일 필드 → `deal_date` `YYYY-MM-DD`, 전용면적은 반올림하지 않은 문자열 그대로, 구 코드 → 구 이름) 통과, `./check.sh` 통과
   - 메모: 필드명은 T5a에서 확인한 실제 응답을 따른다.
+  - 메모: 변환은 `ingest.service.ts`의 `toTradeRows()`(순수 함수)와 서울 25개구 표 `SEOUL_DISTRICTS`에 두었다. 숫자가 아닌 금액·서울 밖 구 코드는 조용히 넣지 않고 던진다(T5c에서 그 구·월 실패로 처리). 녹화 밖에서 받은 마포구 2025-11 전체 96건도 90건(해제 6건 제외)으로 문제없이 바뀌었다.
 - [ ] T5c R1 전체 페이지 수집과 구·월 교체(`TradeRepository`, `IngestService`, `ingest` 명령) — 끝 조건: 가짜 `MolitClient` e2e(페이지 크기 10 주입, 3페이지 25건 전부 적재 / 2회 실행 시 행 수 동일 / 같은 값 거래 2건 보존 / 해제 응답으로 재적재하면 그 행 제외 / 2페이지 실패 시 그 구·월 행 그대로 + 실패 목록 출력 + exit 1) 통과, `./check.sh` 통과
   - 메모: 실제 데이터 전체 적재와 그 데이터로 실제 Claude에 묻는 확인은 T6에서 한다.
 - [ ] T6 README와 실제 데이터 확인 — 끝 조건: `apps/api/README.md`에 실행 방법(docker compose, 마이그레이션, 샘플 데이터, ingest, 서버 실행)과 시나리오 4개 curl 예시가 있음. 실제 적재 데이터로 시나리오 4개를 실제 Claude에 물어 결과를 README에 기록. `./check.sh` 통과
