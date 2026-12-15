@@ -4,6 +4,7 @@
  * ChatService가 부른다:
  *   create()   POST /conversations → 새 대화 id 발급
  *   exists()   질문 전에 대화가 있는지 확인 → 없으면 404
+ *   recentTurns() 다음 질문에 붙일 대화 이력(이미 끝난 턴 최근 N개)
  *   saveTurn() 질문 하나가 끝나면 user·assistant 메시지 두 줄을 한 번에 저장
  *
  * saveTurn을 트랜잭션으로 묶는 이유: user 행만 들어가고 assistant 행이 빠지면
@@ -21,6 +22,13 @@ export interface TokenUsage {
     output_tokens: number;
     cache_read_input_tokens: number;
     cache_creation_input_tokens: number;
+}
+
+/** 이미 끝난 질문 하나(user 행 + 바로 뒤 assistant 행). */
+export interface PastTurn {
+    question: string;
+    answer: string;
+    sql: string | null;
 }
 
 export interface AssistantTurn {
@@ -51,6 +59,31 @@ export class ConversationRepository {
             .executeTakeFirst(); // 없으면 undefined
 
         return row !== undefined;
+    }
+
+    /**
+     * 이 대화에서 가장 최근 턴 최대 limit개를 오래된 순으로 돌려준다.
+     * saveTurn이 user·assistant 두 행을 한 트랜잭션으로 넣으므로 최근 limit×2행은 언제나 턴 단위로 딱 맞는다.
+     * id(bigserial)는 넣은 순서대로 커지므로 정렬 기준으로 쓴다.
+     */
+    async recentTurns(conversationId: string, limit: number): Promise<PastTurn[]> {
+        const newestFirst = await this.db
+            .selectFrom('message')
+            .select(['role', 'content', 'sql'])
+            .where('conversation_id', '=', conversationId)
+            .orderBy('id', 'desc')
+            .limit(limit * 2)
+            .execute();
+
+        const rows = newestFirst.reverse();
+        const turns: PastTurn[] = [];
+
+        for (let i = 0; i + 1 < rows.length; i += 2) {
+            const [user, assistant] = [rows[i], rows[i + 1]];
+            turns.push({ question: user.content, answer: assistant.content, sql: assistant.sql });
+        }
+
+        return turns;
     }
 
     async saveTurn(conversationId: string, question: string, turn: AssistantTurn): Promise<void> {

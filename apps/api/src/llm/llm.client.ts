@@ -12,6 +12,9 @@
  *     ChatService가 "run_sql 최대 3번"을 세기 쉽게 하려고)
  *   - output_config.format: 최종 답변 JSON 스키마(answer.schema.ts)
  *   - output_config.effort: 생각을 얼마나 깊게 할지. 낮출수록 싸고 빠르다(LLM_EFFORT)
+ *   - cache_control(프롬프트 캐싱): 도구 정의 끝과 시스템 프롬프트 고정 부분 끝(prompt.ts)에 단다.
+ *     요청은 tools → system → messages 순으로 이어지고, 경계까지 글자가 같으면 다음 호출에서 그 부분을
+ *     약 1/10 값에 다시 읽는다. 도구 정의나 고정 프롬프트를 요청마다 바꾸면 캐시가 깨진다.
  *
  * thinking은 넣지 않는다. 현재 모델(Haiku 5.5 등)은 넣지 않으면 adaptive로 알아서 생각한다.
  * API 오류(연결 실패·5xx·429)는 SDK가 2번 재시도한 뒤 예외로 던진다. 잡는 건 호출하는 쪽 몫이다.
@@ -50,6 +53,7 @@ const RUN_SQL_TOOL: Anthropic.Tool = {
         'apt_trade 테이블에 PostgreSQL SELECT 문 하나를 실행하고 결과 컬럼과 행(최대 1000행)을 돌려준다. ' +
         '실패하면 오류 메시지를 돌려주니 고쳐서 다시 부른다.',
     strict: true,
+    cache_control: { type: 'ephemeral' },
     input_schema: {
         type: 'object',
         properties: {

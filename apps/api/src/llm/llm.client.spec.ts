@@ -53,6 +53,14 @@ describe('ClaudeLlmClient', () => {
         });
     });
 
+    it('도구 정의 끝에 캐시 경계(cache_control)를 단다', async () => {
+        const { params } = await sendAndCapture();
+
+        const lastTool = params.tools![params.tools!.length - 1] as Anthropic.Tool;
+
+        expect(lastTool.cache_control).toEqual({ type: 'ephemeral' });
+    });
+
     it('도구 선택은 auto이고 병렬 호출을 끈다', async () => {
         const { params } = await sendAndCapture();
 

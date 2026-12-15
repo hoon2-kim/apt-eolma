@@ -21,8 +21,9 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
 - [x] T4a R8·R10 실패 처리(안내 응답·503) — 끝 조건: `ChatService` 단위 테스트(R8의 다섯 경우: 3번 실패 후 4번째 호출이 도구 요청, 3번째 성공 후 최종 답변, 도구 없이 바로 답변, refusal, `max_tokens`로 잘린 최종 JSON(예외 없이 안내 응답 + 메시지 저장)) 통과, LLM 예외 시 503이고 행 수가 그대로인 e2e 통과, `./check.sh` 통과
   - 메모: 원래 T4 하나였으나 리뷰하기 쉬운 크기로 T4a·T4b·T4c로 나눴다. 가짜 LLM만 쓴다.
   - 메모: 503은 Anthropic SDK의 `APIError`(연결 실패 포함)만 바꾸고 다른 예외는 500으로 둔다(장애와 코드 버그를 구분하려고). refusal·max_tokens는 성공한 조회가 있어도 안내 응답이다. 가짜 LLM의 `script()`에 Error를 넣으면 그 차례에 던진다.
-- [ ] T4b R4·R11 요청 조립(대화 이력·사용량 저장·캐싱) — 끝 조건: `ChatService` 단위 테스트(이력 경계: 2·11·12번째 질문, 다른 대화 메시지 제외 / 사용량 합산) 통과, DB의 assistant 메시지에 sql·토큰 사용량이 저장되는 e2e 통과, `ClaudeLlmClient` 요청의 도구 정의와 시스템 프롬프트 고정 부분 끝에 `cache_control`이 있는 단위 테스트 통과, `./check.sh` 통과
+- [x] T4b R4·R11 요청 조립(대화 이력·사용량 저장·캐싱) — 끝 조건: `ChatService` 단위 테스트(이력 경계: 2·11·12번째 질문, 다른 대화 메시지 제외 / 사용량 합산) 통과, DB의 assistant 메시지에 sql·토큰 사용량이 저장되는 e2e 통과, `ClaudeLlmClient` 요청의 도구 정의와 시스템 프롬프트 고정 부분 끝에 `cache_control`이 있는 단위 테스트 통과, `./check.sh` 통과
   - 메모: 가짜 LLM만 쓴다.
+  - 메모: 이력 개수 제한은 `ConversationRepository.recentTurns()`의 SQL(`limit 턴×2`)에 있어, 이력 경계와 다른 대화 제외는 단위 대신 실제 DB e2e로 확인했다(가짜 저장소로는 제한을 흉내 낸 코드만 검사하게 된다). 이전 턴은 `답변\n\n(실행한 SQL: …)` 텍스트로 붙인다. 시스템 쪽 `cache_control`은 고정·날짜 블록을 아는 `buildSystemPrompt()`가 단다. Haiku 5.5 캐시 최소 길이는 512토큰이다.
 - [ ] T4c R4·R8 실제 Claude로 확인하고 기록 재생 — 끝 조건: 샘플 데이터로 실제 Claude에 시나리오 2(후속 질문)·3(별칭+비교)과 SQL 오류 1건을 수동으로 물어 `test/fixtures/claude/`에 저장, 재생 e2e(201 + 녹화와 같은 sql·rows·chart, 호출마다 보낸 messages가 녹화와 같음) 통과, `./check.sh` 통과
   - 메모: 요청 모양(이력·`cache_control`)이 최종이 된 뒤 한 번만 녹화하려고 마지막에 둔다. 녹화가 바뀌면 시나리오 1·4 재생도 다시 확인한다.
 - [ ] T5 R1 실거래가 적재(`MolitClient`, `IngestService`, `TradeRepository`, `ingest` 명령) — 시작할 때 실제 API(기본판·상세판)를 한 번씩 불러 응답 필드·거래 식별자·JSON 지원 여부를 확인하고 SPEC에 반영. 끝 조건: 응답→행 변환 단위 테스트(금액 파싱, 해제 거래 제외) 통과, 가짜 `MolitClient` e2e(페이지 크기 10 주입, 3페이지 25건 전부 적재 / 2회 실행 시 행 수 동일 / 같은 값 거래 2건 보존 / 해제 응답으로 재적재하면 그 행 제외 / 2페이지 실패 시 그 구·월 행 그대로 + exit 1) 통과, `./check.sh` 통과

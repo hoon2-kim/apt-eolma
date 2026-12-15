@@ -65,7 +65,8 @@ export function buildSystemPrompt(today: Date): Anthropic.TextBlockParam[] {
     const todayText = KST_DATE.format(today);
 
     return [
-        { type: 'text', text: FIXED_PROMPT },
+        // 캐시 경계. 앞에 오는 도구 정의까지 함께 캐시된다
+        { type: 'text', text: FIXED_PROMPT, cache_control: { type: 'ephemeral' } },
         { type: 'text', text: `오늘은 ${todayText}(한국 시간)입니다.` },
     ];
 }

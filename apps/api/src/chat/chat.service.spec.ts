@@ -3,6 +3,7 @@ import {
     finalAnswer,
     stoppedAnswer,
     toolUse,
+    withUsage,
 } from '../../test/fakes/scripted-llm.client';
 import type { ConversationRepository } from '../conversation/conversation.repository';
 import type { SqlGuard } from '../sql/sql-guard';
@@ -51,6 +52,7 @@ describe('ChatService.ask 실패 처리', () => {
     // DB 없이 돌리려고 저장소·가드를 흉내 낸다. BAD_SQL만 실패하고 나머지는 ROWS를 돌려준다.
     const conversations = {
         exists: () => Promise.resolve(true),
+        recentTurns: () => Promise.resolve([]),
         saveTurn,
     } as unknown as ConversationRepository;
     const guard = { check: (sql: string) => Promise.resolve(sql) } as unknown as SqlGuard;
@@ -148,5 +150,37 @@ describe('ChatService.ask 실패 처리', () => {
 
         expect(result).toMatchObject(FALLBACK);
         expectSavedFallback();
+    });
+
+    it('LLM을 여러 번 부르면 네 가지 토큰을 모두 더해 응답과 저장에 담는다(null 캐시 값은 0)', async () => {
+        llm.script(
+            withUsage(toolUse(GOOD_SQL), {
+                input_tokens: 1000,
+                output_tokens: 50,
+                cache_read_input_tokens: null,
+                cache_creation_input_tokens: 800,
+            }),
+            withUsage(finalAnswer({ answer: '강남구는 96건입니다.', chart: null }), {
+                input_tokens: 300,
+                output_tokens: 70,
+                cache_read_input_tokens: 800,
+                cache_creation_input_tokens: null,
+            }),
+        );
+
+        const result = await chat.ask('conv-1', '질문');
+
+        const total = {
+            input_tokens: 1300,
+            output_tokens: 120,
+            cache_read_input_tokens: 800,
+            cache_creation_input_tokens: 800,
+        };
+        expect(result.usage).toEqual(total);
+        expect(saveTurn).toHaveBeenCalledWith(
+            'conv-1',
+            '질문',
+            expect.objectContaining({ usage: total }),
+        );
     });
 });

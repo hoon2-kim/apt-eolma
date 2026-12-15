@@ -2,7 +2,7 @@
  * 질문 하나를 처리하는 규칙. ChatController가 ask()를 부른다.
  *
  * ask() 흐름(이 함수 하나만 읽으면 전체가 보이게 두었다):
- *   1. 대화가 있는지 확인 → 없으면 404
+ *   1. 대화가 있는지 확인 → 없으면 404 → 이미 끝난 턴 최근 10개를 이력으로 앞에 붙임
  *   2. LLM 호출 → 응답이 run_sql 도구 요청이면
  *   3.   SqlGuard 검사 → TradeQueryRepository로 실행 → 결과를 tool_result로 붙여 2로 돌아감
  *   4. 도구 요청이 아니면 최종 답변(JSON) → chart 보정
@@ -22,7 +22,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
-import { ConversationRepository, type TokenUsage } from '../conversation/conversation.repository';
+import {
+    ConversationRepository,
+    type PastTurn,
+    type TokenUsage,
+} from '../conversation/conversation.repository';
 import { LLM_CLIENT, type LlmClient, type LlmRequest } from '../llm/llm.client';
 import { SqlGuard } from '../sql/sql-guard';
 import { TradeQueryRepository } from '../sql/trade-query.repository';
@@ -34,6 +38,12 @@ import { buildSystemPrompt } from './prompt';
  * 없으면 Claude가 도구 요청을 멈추지 않을 때 비용이 끝없이 나간다.
  */
 const MAX_LLM_CALLS = 4;
+
+/**
+ * 다음 질문에 붙이는 이전 턴 수. 「그럼 성동구는?」처럼 앞 질문을 이어받으려면 이력이 필요하지만,
+ * 다 붙이면 대화가 길어질수록 질문마다 입력 토큰(비용)이 끝없이 는다.
+ */
+const MAX_HISTORY_TURNS = 10;
 
 export const FALLBACK_ANSWER =
     '질문에 답하지 못했습니다. 지역·기간·면적을 넣어 다시 질문해 주세요.';
@@ -93,7 +103,11 @@ export class ChatService {
         }
 
         const system = buildSystemPrompt(new Date());
-        const messages: Anthropic.MessageParam[] = [{ role: 'user', content: question }];
+        const history = await this.conversations.recentTurns(conversationId, MAX_HISTORY_TURNS);
+        const messages: Anthropic.MessageParam[] = [
+            ...history.flatMap(toHistoryMessages),
+            { role: 'user', content: question },
+        ];
         const usage = emptyUsage();
 
         let lastRun: SqlRun | null = null;
@@ -193,6 +207,20 @@ export class ChatService {
             return { result, run: null };
         }
     }
+}
+
+/**
+ * 이전 턴 하나를 user·assistant 텍스트 두 개로 만든다.
+ * 그 턴의 도구 호출 원본·결과 행·thinking 블록은 다시 보내지 않는다(토큰 절약). 대신 실행한 SQL을 답변 뒤에 붙여
+ * 「그럼 성동구는?」에서 Claude가 앞 SQL의 조건(면적·기간)을 그대로 가져다 쓸 수 있게 한다.
+ */
+function toHistoryMessages(turn: PastTurn): Anthropic.MessageParam[] {
+    const answer = turn.sql ? `${turn.answer}\n\n(실행한 SQL: ${turn.sql})` : turn.answer;
+
+    return [
+        { role: 'user', content: turn.question },
+        { role: 'assistant', content: answer },
+    ];
 }
 
 /**

@@ -8,6 +8,11 @@ describe('buildSystemPrompt', () => {
     const fixed = blocks[0].text;
     const dated = blocks[blocks.length - 1].text;
 
+    it('고정 부분 끝에만 캐시 경계(cache_control)를 단다(날짜 블록은 날마다 바뀌어 캐시하지 않는다)', () => {
+        expect(blocks[0].cache_control).toEqual({ type: 'ephemeral' });
+        expect(blocks[1].cache_control).toBeUndefined();
+    });
+
     it('고정 부분과 날짜 부분, 두 블록으로 나눈다', () => {
         expect(blocks).toHaveLength(2);
     });

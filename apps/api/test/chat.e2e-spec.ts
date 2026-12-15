@@ -12,7 +12,7 @@ import { createDb } from '../src/db/database.module';
 import { migrateToLatest } from '../src/db/migrate';
 import type { Database } from '../src/db/schema';
 import { LLM_CLIENT } from '../src/llm/llm.client';
-import { ScriptedLlmClient, finalAnswer, toolUse } from './fakes/scripted-llm.client';
+import { ScriptedLlmClient, finalAnswer, toolUse, withUsage } from './fakes/scripted-llm.client';
 import { loadClaudeRecording } from './fixtures/claude/recording';
 
 const MONTHLY_SQL =
@@ -238,6 +238,100 @@ describe('대화 API', () => {
                 expect(await countRows('message')).toBe(before);
             },
         );
+    });
+
+    describe('대화 이력과 사용량 저장', () => {
+        // 질문 n의 답은 「답변 n」이고, 매번 MONTHLY_SQL을 실행한다
+        async function ask(id: string, n: number): Promise<void> {
+            llm.script(toolUse(MONTHLY_SQL), finalAnswer({ answer: `답변 ${n}`, chart: null }));
+
+            await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send({ question: `질문 ${n}` })
+                .expect(201);
+        }
+
+        // 이번 질문의 첫 LLM 호출에 실린 대화
+        function firstCallMessages(): Anthropic.MessageParam[] {
+            return llm.requests[0].messages;
+        }
+
+        function pastTurn(n: number): Anthropic.MessageParam[] {
+            return [
+                { role: 'user', content: `질문 ${n}` },
+                { role: 'assistant', content: `답변 ${n}\n\n(실행한 SQL: ${MONTHLY_SQL})` },
+            ];
+        }
+
+        it('2번째 질문에는 1번째 턴(질문·답변·실행 SQL)이 앞에 붙는다', async () => {
+            const id = await newConversation();
+            await ask(id, 1);
+
+            await ask(id, 2);
+
+            expect(firstCallMessages()).toEqual([
+                ...pastTurn(1),
+                { role: 'user', content: '질문 2' },
+            ]);
+        });
+
+        it('11번째 질문에는 1~10턴이 모두, 12번째 질문에는 2~11턴이 들어간다', async () => {
+            const id = await newConversation();
+            for (let n = 1; n <= 10; n++) {
+                await ask(id, n);
+            }
+
+            await ask(id, 11);
+            const eleventh = firstCallMessages();
+
+            await ask(id, 12);
+            const twelfth = firstCallMessages();
+
+            const turns = (from: number, to: number) =>
+                Array.from({ length: to - from + 1 }, (_, i) => pastTurn(from + i)).flat();
+
+            expect(eleventh).toEqual([...turns(1, 10), { role: 'user', content: '질문 11' }]);
+            expect(twelfth).toEqual([...turns(2, 11), { role: 'user', content: '질문 12' }]);
+        });
+
+        it('다른 대화의 메시지는 이력에 들어가지 않는다', async () => {
+            const other = await newConversation();
+            await ask(other, 1);
+            const id = await newConversation();
+
+            await ask(id, 2);
+
+            expect(firstCallMessages()).toEqual([{ role: 'user', content: '질문 2' }]);
+        });
+
+        it('assistant 메시지 행에 실행 SQL과 네 가지 토큰 합계를 저장한다', async () => {
+            const id = await newConversation();
+            const usage = { cache_read_input_tokens: 700, cache_creation_input_tokens: 300 };
+            llm.script(
+                withUsage(toolUse(MONTHLY_SQL), usage),
+                withUsage(finalAnswer({ answer: '강남구 월별 거래량입니다.', chart: null }), usage),
+            );
+
+            await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send({ question: '강남구 월별 거래량 추이 보여줘' })
+                .expect(201);
+
+            const saved = await db
+                .selectFrom('message')
+                .selectAll()
+                .where('conversation_id', '=', id)
+                .where('role', '=', 'assistant')
+                .executeTakeFirstOrThrow();
+
+            expect(saved).toMatchObject({
+                sql: MONTHLY_SQL,
+                input_tokens: 200,
+                output_tokens: 40,
+                cache_read_tokens: 1400,
+                cache_creation_tokens: 600,
+            });
+        });
     });
 
     // 실제 Claude 응답을 녹화해 둔 것(test/fixtures/claude/)을 순서대로 재생한다.

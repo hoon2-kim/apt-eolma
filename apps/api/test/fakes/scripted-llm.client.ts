@@ -75,6 +75,14 @@ export function finalAnswer(answer: Answer): Anthropic.Message {
     return message([block], 'end_turn');
 }
 
+/** 같은 응답에 토큰 사용량만 바꾼다. 캐시 항목은 실제 API처럼 null일 수 있다. */
+export function withUsage(
+    response: Anthropic.Message,
+    usage: Partial<Anthropic.Usage>,
+): Anthropic.Message {
+    return { ...response, usage: { ...response.usage, ...usage } };
+}
+
 /** 끝까지 못 쓰고 멈춘 응답. refusal(거부)이나 max_tokens(길이 초과로 잘림)일 때 text는 미완성일 수 있다. */
 export function stoppedAnswer(
     stopReason: 'refusal' | 'max_tokens',
