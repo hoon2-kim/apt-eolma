@@ -389,6 +389,15 @@ describe('대화 API', () => {
             },
         );
 
+        it('scenario2-follow-up: 후속 질문의 응답 sql은 답한 지역(성동구) 조회다', async () => {
+            // 비교하려고 앞 지역을 다시 조회하면 마지막 성공 SQL이 그쪽이 되어, 답과 화면의 표가 어긋난다
+            const recording = await replay('scenario2-follow-up');
+            const followUp = recording.turns[1].result;
+
+            expect(followUp.sql).toContain("sgg_name = '성동구'");
+            expect(followUp.sql).not.toContain('마포구');
+        });
+
         it('sql-error: 실패한 run_sql을 is_error로 돌려준 뒤의 실제 응답도 같은 결과로 재생된다', async () => {
             const recording = await replay('sql-error');
 

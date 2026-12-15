@@ -48,6 +48,12 @@ describe('buildSystemPrompt', () => {
         expect(fixed).toContain('㎡당 평균 거래가');
     });
 
+    it('이전 턴 수치는 다시 조회하지 말고, 답의 근거가 되는 조회를 마지막에 실행하게 한다', () => {
+        // 화면에는 마지막으로 성공한 조회의 SQL·행이 나가므로, 비교용 재조회가 마지막이면 답과 표가 어긋난다
+        expect(fixed).toContain('이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않는다');
+        expect(fixed).toContain('답변의 근거가 되는 조회를 마지막에 실행한다');
+    });
+
     it('답변에 계산 기준을 적으라고 한다', () => {
         expect(fixed).toContain('계산 기준');
     });
