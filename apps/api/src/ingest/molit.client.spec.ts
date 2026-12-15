@@ -9,6 +9,11 @@ function fixture(name: string): unknown {
     return JSON.parse(readFileSync(path, 'utf8'));
 }
 
+/** 빈 객체면 body 자체를 빼고, 아니면 body로 감싼다. */
+function wrap(body: object): object {
+    return Object.keys(body).length === 0 ? {} : { body };
+}
+
 describe('parseMolitResponse', () => {
     it('실제 응답 한 페이지에서 totalCount와 거래 항목을 읽는다', () => {
         const page = parseMolitResponse(fixture('mapo-202511-page4.json'));
@@ -40,6 +45,22 @@ describe('parseMolitResponse', () => {
         const page = parseMolitResponse(fixture('mapo-202701-empty.json'));
 
         expect(page).toEqual({ totalCount: 0, items: [] });
+    });
+
+    it.each([
+        ['body가 없음', {}],
+        ['totalCount가 없음', { items: '' }],
+        ['totalCount가 문자열', { totalCount: '3', items: '' }],
+        ['totalCount가 음수', { totalCount: -1, items: '' }],
+        ['totalCount가 소수', { totalCount: 1.5, items: '' }],
+        ['items가 없음', { totalCount: 3 }],
+        ['items가 객체인데 item이 없음', { totalCount: 3, items: {} }],
+    ])('성공 코드여도 응답이 불완전하면(%s) 0건으로 보지 않고 던진다', (_, body) => {
+        const json = {
+            response: { header: { resultCode: '000', resultMsg: 'OK' }, ...wrap(body) },
+        };
+
+        expect(() => parseMolitResponse(json)).toThrow('불완전');
     });
 
     it('resultCode가 000이 아니면 결과 메시지를 담아 던진다', () => {

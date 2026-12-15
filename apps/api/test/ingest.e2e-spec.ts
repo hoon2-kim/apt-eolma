@@ -15,11 +15,19 @@ const GANGNAM = '11680';
  */
 class FakeMolitClient implements MolitClient {
     readonly requests: MolitPageRequest[] = [];
-    private readonly data = new Map<string, { items: MolitItem[]; totalCount: number }>();
+    private readonly data = new Map<
+        string,
+        { items: MolitItem[]; totalCount: number | ((pageNo: number) => number) }
+    >();
     private failure: { key: string; pageNo: number } | null = null;
 
-    /** totalCount를 주면 실제 항목 수와 다르게 알린다(중간 페이지가 비어 오는 경우). */
-    set(sggCode: string, yearMonth: string, items: MolitItem[], totalCount = items.length): void {
+    /** totalCount를 주면 실제 항목 수와 다르게 알린다. 함수면 페이지마다 다르게 알린다(수집 중 건수가 바뀌는 경우). */
+    set(
+        sggCode: string,
+        yearMonth: string,
+        items: MolitItem[],
+        totalCount: number | ((pageNo: number) => number) = items.length,
+    ): void {
         this.data.set(`${sggCode}-${yearMonth}`, { items, totalCount });
     }
 
@@ -39,7 +47,7 @@ class FakeMolitClient implements MolitClient {
         const start = (request.pageNo - 1) * request.numOfRows;
 
         return Promise.resolve({
-            totalCount,
+            totalCount: typeof totalCount === 'function' ? totalCount(request.pageNo) : totalCount,
             items: items.slice(start, start + request.numOfRows),
         });
     }
@@ -190,6 +198,19 @@ describe('실거래가 적재 명령', () => {
 
         expect(exitCode).toBe(1);
         expect(await countRows(MAPO, '2023-01')).toBe(25);
+    });
+
+    it('수집 중 totalCount가 바뀌면 그 구·월을 실패로 보고 기존 행을 그대로 둔다', async () => {
+        molit.set(MAPO, '202301', trades(11440, 25));
+        await ingest('2023-01', '2023-01');
+
+        molit.set(MAPO, '202301', trades(11440, 35), (pageNo) => (pageNo === 1 ? 25 : 35));
+
+        const exitCode = await ingest('2023-01', '2023-01');
+
+        expect(exitCode).toBe(1);
+        expect(await countRows(MAPO, '2023-01')).toBe(25);
+        expect(output.join('\n')).toContain('totalCount');
     });
 
     it.each([

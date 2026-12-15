@@ -5,7 +5,8 @@
  *
  * 수집 규칙:
  * - 첫 페이지의 totalCount를 보고 남은 페이지를 모두 받는다. 페이지 크기는 주입한다(기본 1000, 테스트는 10).
- * - 한 페이지라도 실패하면(네트워크·국토부 오류·변환 오류) 그 구·월은 저장하지 않는다. 기존 행이 그대로 남는다.
+ * - 페이지마다 totalCount가 첫 페이지와 같고, 받은 원본 건수(해제 포함)가 totalCount와 정확히 같아야 한다.
+ * - 한 페이지라도 실패하거나 위 검사가 어긋나면(네트워크·국토부 오류·불완전 응답·변환 오류) 그 구·월은 저장하지 않는다. 기존 행이 그대로 남는다.
  *   일부 페이지만으로 교체하면 거래가 사라진 것처럼 보이기 때문이다. 다른 구·월은 계속 진행하고 실패 목록으로 돌려준다.
  *
  * 변환 규칙과 이유:
@@ -114,12 +115,20 @@ export class IngestService {
 
         for (let pageNo = 2; pageNo <= lastPage; pageNo++) {
             const page = await this.molit.fetchPage({ ...request, pageNo });
+
+            // 수집 중 신고·해제가 들어와 건수가 바뀌면 페이지 경계가 밀려 빠지거나 겹치는 거래가 생긴다
+            if (page.totalCount !== first.totalCount) {
+                throw new Error(
+                    `수집 중 totalCount가 바뀜(1페이지 ${first.totalCount}, ${pageNo}페이지 ${page.totalCount})`,
+                );
+            }
+
             items.push(...page.items);
         }
 
-        // 중간 페이지가 비어 오면 일부만으로 교체하게 되므로 실패로 본다
-        if (items.length < first.totalCount) {
-            throw new Error(`받은 건수 ${items.length}가 totalCount ${first.totalCount}보다 적음`);
+        // 중간 페이지가 비어 오거나 더 오면 일부·중복 데이터로 교체하게 되므로 실패로 본다
+        if (items.length !== first.totalCount) {
+            throw new Error(`받은 건수 ${items.length}가 totalCount ${first.totalCount}와 다름`);
         }
 
         return items;

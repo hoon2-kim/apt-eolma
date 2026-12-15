@@ -11,6 +11,7 @@
  *   `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`(403)가 나므로 문자열 그대로 붙인다.
  * - 항목이 1건이면 `items.item`이 배열이 아니라 객체 하나로, 0건이면 `items`가 빈 문자열("")로 온다.
  *   여기서 언제나 배열로 맞춘다. 마지막 페이지를 넘긴 pageNo도 `items: ""`로 온다.
+ * - 성공 코드인데 totalCount·items가 빠지거나 모양이 다르면 던진다(0건으로 보면 기존 행이 지워진다).
  * - 오류는 두 형식이다. 일반 오류는 `response.header.resultCode`가 "000"이 아니고,
  *   인증 오류는 `OpenAPI_ServiceResponse.cmmMsgHeader.errMsg`로 온다(HTTP 403).
  */
@@ -77,13 +78,25 @@ export function parseMolitResponse(json: unknown): MolitPage {
         throw new Error(`국토부 API 오류: ${header?.resultCode} ${header?.resultMsg}`);
     }
 
-    const items = body.response?.body?.items;
-    const item = items === '' || items === undefined ? undefined : items.item;
+    // 성공 코드만 있고 본문이 빠진 응답을 0건으로 보면, 적재가 그 구·월의 기존 행을 모두 지운다.
+    // 그래서 totalCount가 0 이상 정수이고 items가 알려진 모양("" 또는 item을 가진 객체)일 때만 받는다.
+    const page = body.response?.body;
+    const totalCount = page?.totalCount;
 
-    return {
-        totalCount: body.response?.body?.totalCount ?? 0,
-        items: item === undefined ? [] : [item].flat(),
-    };
+    if (typeof totalCount !== 'number' || !Number.isInteger(totalCount) || totalCount < 0) {
+        throw new Error(`국토부 API 응답이 불완전함: totalCount=${JSON.stringify(totalCount)}`);
+    }
+
+    const items = page?.items;
+    if (items === '') {
+        return { totalCount, items: [] };
+    }
+
+    if (typeof items !== 'object' || items === null || items.item === undefined) {
+        throw new Error(`국토부 API 응답이 불완전함: items=${JSON.stringify(items)}`);
+    }
+
+    return { totalCount, items: [items.item].flat() };
 }
 
 export class HttpMolitClient implements MolitClient {
