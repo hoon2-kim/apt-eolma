@@ -21,7 +21,7 @@ export interface QueryResult {
 
 /**
  * 조회 DB에 닿지 못했다는 뜻. SQL이 틀려서가 아니라 DB가 없거나 멈춘 것이라, LLM이 SQL을 고쳐도 소용없다.
- * ChatService가 이 오류만 503으로 바꾸고, 다른 오류는 LLM에 돌려준다.
+ * ChatService는 이 오류만 그대로 던지고(전역 필터가 503으로 바꾼다), 다른 오류는 LLM에 돌려준다.
  */
 export class QueryDbUnavailableError extends Error {
     constructor(cause: unknown) {

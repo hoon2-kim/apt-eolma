@@ -2,7 +2,7 @@
  * 질문 하나를 처리하는 규칙. ChatController가 ask()를 부른다.
  *
  * ask() 흐름(이 함수 하나만 읽으면 전체가 보이게 두었다):
- *   1. 대화가 있는지 확인 → 없으면 404 → 이미 끝난 턴 최근 10개를 이력으로 앞에 붙임
+ *   1. 대화가 있는지 확인 → 없으면 ConversationNotFoundError(404) → 이미 끝난 턴 최근 10개를 이력으로 앞에 붙임
  *   2. LLM 호출 → 응답이 run_sql 도구 요청이면
  *   3.   SqlGuard 검사 → TradeQueryRepository로 실행 → 결과를 tool_result로 붙여 2로 돌아감
  *   4. 도구 요청이 아니면 최종 답변(JSON) → chart 보정
@@ -14,6 +14,7 @@
  *   - stop_reason이 refusal(거부)·max_tokens(길이 초과로 잘림). 잘린 JSON은 파싱하면 500이 나므로 읽지 않는다
  * LLM API가 일시 장애(연결 실패·5xx·재시도가 소진된 429)이거나 run_sql 중 조회 DB에 연결하지 못하면
  * 503이고 아무것도 저장하지 않는다. LLM API의 400·401·403·404(키·모델 이름·요청 모양 문제)는 500이다.
+ * 여기서는 도메인 예외(chat.errors.ts, QueryDbUnavailableError)만 던지고, 상태 코드는 전역 필터(common/app-exception.filter.ts)가 정한다.
  *
  * 도구 루프 용어: Claude가 "이 SQL 실행해 줘"(tool_use)라고 답하면, 우리가 실행해서
  * 결과(tool_result)를 다음 요청에 붙여 보낸다. Claude는 그 결과를 보고 SQL을 고치거나 최종 답을 낸다.
@@ -21,7 +22,7 @@
  * 블록을 빼거나 고치면 API가 거부하거나 Claude가 앞 추론을 잃는다.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import {
     ConversationRepository,
@@ -32,6 +33,7 @@ import { LLM_CLIENT, type LlmClient, type LlmRequest } from '../llm/llm.client';
 import { SqlGuard } from '../sql/sql-guard';
 import { QueryDbUnavailableError, TradeQueryRepository } from '../sql/trade-query.repository';
 import type { Answer, Chart } from './answer.schema';
+import { ConversationNotFoundError, LlmUnavailableError } from './chat.errors';
 import { buildSystemPrompt } from './prompt';
 
 /**
@@ -100,7 +102,7 @@ export class ChatService {
     async ask(conversationId: string, question: string): Promise<AskResult> {
         const exists = await this.conversations.exists(conversationId);
         if (!exists) {
-            throw new NotFoundException('대화를 찾을 수 없습니다.');
+            throw new ConversationNotFoundError(conversationId);
         }
 
         const system = buildSystemPrompt(new Date());
@@ -159,7 +161,7 @@ export class ChatService {
     }
 
     /**
-     * Anthropic SDK 오류 중 일시 장애(연결 실패·429·5xx)만 503으로 바꾼다. SDK가 이미 몇 번 재시도한 뒤라 지금 다시 해도 소용없다.
+     * Anthropic SDK 오류 중 일시 장애(연결 실패·429·5xx)만 LlmUnavailableError(503)로 바꾼다. SDK가 이미 몇 번 재시도한 뒤라 지금 다시 해도 소용없다.
      * 400·401·403·404는 키·모델 이름·요청 모양이 틀린 것이라 기다려도 낫지 않는다. 코드 버그와 함께 그대로 500으로 두어야
      * "잠시 뒤 다시 시도"할 장애와 고쳐야 할 설정 문제가 섞이지 않는다.
      */
@@ -168,10 +170,7 @@ export class ChatService {
             return await this.llm.create(request);
         } catch (error) {
             if (isTemporaryLlmFailure(error)) {
-                throw new ServiceUnavailableException({
-                    statusCode: 503,
-                    message: 'LLM 서비스를 사용할 수 없습니다',
-                });
+                throw new LlmUnavailableError(error);
             }
 
             throw error;
@@ -200,11 +199,9 @@ export class ChatService {
 
             return { result, run: { sql: input.sql, columns, rows } };
         } catch (error) {
+            // 조회 DB 장애만 그대로 던진다(전역 필터가 503으로 바꾼다)
             if (error instanceof QueryDbUnavailableError) {
-                throw new ServiceUnavailableException({
-                    statusCode: 503,
-                    message: '데이터베이스를 사용할 수 없습니다',
-                });
+                throw error;
             }
 
             const message = error instanceof Error ? error.message : String(error);

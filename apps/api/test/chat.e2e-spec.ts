@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import Anthropic from '@anthropic-ai/sdk';
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Kysely, sql } from 'kysely';
 import request from 'supertest';
@@ -198,7 +198,11 @@ describe('대화 API', () => {
                 .send({ question: '마포구 평균가는?' })
                 .expect(404);
 
-            expect(res.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
+            expect(res.body).toEqual({
+                statusCode: 404,
+                message: '대화를 찾을 수 없습니다.',
+                error: 'Not Found',
+            });
             expect(await countRows('message')).toBe(before);
         });
 
@@ -238,6 +242,34 @@ describe('대화 API', () => {
                 expect(await countRows('message')).toBe(before);
             },
         );
+    });
+
+    describe('예상 못 한 오류', () => {
+        it('코드 버그 같은 예외는 500이고 스택을 로그에 남기며 메시지를 저장하지 않는다', async () => {
+            // 가짜 로거로 바꿔 출력 대신 호출을 확인한다
+            const logged = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const id = await newConversation();
+            llm.script(new TypeError('예상 못 한 버그'));
+            const before = await countRows('message');
+
+            try {
+                const res = await request(app.getHttpServer())
+                    .post(`/conversations/${id}/messages`)
+                    .send({ question: '강남구 월별 거래량 추이 보여줘' })
+                    .expect(500);
+
+                expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+                // Nest 기본 처리는 Error 객체를 그대로 넘기고, 스택은 그 안에 있다
+                expect(logged).toHaveBeenCalledTimes(1);
+                const [loggedError] = logged.mock.calls[0] as [Error];
+                expect(loggedError.stack).toContain('TypeError: 예상 못 한 버그');
+                expect(await countRows('message')).toBe(before);
+            } finally {
+                logged.mockRestore();
+            }
+        });
     });
 
     describe('대화 이력과 사용량 저장', () => {

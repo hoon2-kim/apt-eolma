@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { ServiceUnavailableException } from '@nestjs/common';
 
 import {
     ScriptedLlmClient,
@@ -12,6 +11,7 @@ import {
 import type { ConversationRepository } from '../conversation/conversation.repository';
 import type { SqlGuard } from '../sql/sql-guard';
 import { QueryDbUnavailableError, type TradeQueryRepository } from '../sql/trade-query.repository';
+import { ConversationNotFoundError, LlmUnavailableError } from './chat.errors';
 import { ChatService, FALLBACK_ANSWER, correctChart } from './chat.service';
 
 describe('correctChart', () => {
@@ -306,14 +306,14 @@ describe('ChatService.ask 실패 처리', () => {
             ['500', new Anthropic.InternalServerError(500, undefined, 'internal', headers)],
             ['529', new Anthropic.InternalServerError(529, undefined, 'overloaded', headers)],
         ])(
-            'LLM API %s는 503(LLM 서비스를 사용할 수 없습니다)이고 저장하지 않는다',
+            'LLM API %s는 LlmUnavailableError(503)를 던지고 저장하지 않는다',
             async (_name, error) => {
                 llm.script(error);
 
                 const asking = chat.ask('conv-1', '질문');
 
-                await expect(asking).rejects.toBeInstanceOf(ServiceUnavailableException);
-                await expect(asking).rejects.toThrow('LLM 서비스를 사용할 수 없습니다');
+                await expect(asking).rejects.toBeInstanceOf(LlmUnavailableError);
+                await expect(asking).rejects.toMatchObject({ cause: error });
                 expect(saveTurn).not.toHaveBeenCalled();
             },
         );
@@ -334,7 +334,7 @@ describe('ChatService.ask 실패 처리', () => {
             expect(saveTurn).not.toHaveBeenCalled();
         });
 
-        it('조회 DB에 연결하지 못하면 LLM에 돌려주지 않고 503(데이터베이스를 사용할 수 없습니다)이며 저장하지 않는다', async () => {
+        it('조회 DB에 연결하지 못하면 LLM에 돌려주지 않고 QueryDbUnavailableError(503)를 그대로 던지며 저장하지 않는다', async () => {
             runQuery.mockRejectedValue(
                 new QueryDbUnavailableError(new Error('connect ECONNREFUSED')),
             );
@@ -342,10 +342,25 @@ describe('ChatService.ask 실패 처리', () => {
 
             const asking = chat.ask('conv-1', '질문');
 
-            await expect(asking).rejects.toBeInstanceOf(ServiceUnavailableException);
-            await expect(asking).rejects.toThrow('데이터베이스를 사용할 수 없습니다');
+            await expect(asking).rejects.toBeInstanceOf(QueryDbUnavailableError);
             expect(llm.requests).toHaveLength(1);
             expect(saveTurn).not.toHaveBeenCalled();
         });
+    });
+
+    it('대화가 없으면 ConversationNotFoundError(404)를 던지고 LLM을 부르지 않으며 저장하지 않는다', async () => {
+        const missing = {
+            exists: () => Promise.resolve(false),
+            recentTurns: () => Promise.resolve([]),
+            saveTurn,
+        } as unknown as ConversationRepository;
+        const service = new ChatService(llm, missing, guard, tradeQuery);
+        llm.script();
+
+        await expect(service.ask('no-such', '질문')).rejects.toBeInstanceOf(
+            ConversationNotFoundError,
+        );
+        expect(llm.requests).toHaveLength(0);
+        expect(saveTurn).not.toHaveBeenCalled();
     });
 });
