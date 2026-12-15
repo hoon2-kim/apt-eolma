@@ -3,6 +3,7 @@ name: spec
 description: 새 기능이나 과제를 시작할 때 쓴다. 요구 원문을 받아 사용자를 인터뷰하고 docs/SPEC.md(요구사항 ID·인수 조건)와 docs/TASKS.md(작업 체크리스트)를 만든다. 코드는 쓰지 않는다.
 argument-hint: <요구 원문이나 한 줄 설명>
 effort: high
+disable-model-invocation: true
 ---
 
 # /spec: 인터뷰 → SPEC.md → TASKS.md
