@@ -1,6 +1,6 @@
 {
     "question": "작년 마포구 84㎡ 평균 거래가는?",
-    "recordedAt": "2026-12-15T08:00:02.627Z",
+    "recordedAt": "2026-12-15T08:07:37.980Z",
     "calls": [
         {
             "request": {
@@ -87,21 +87,21 @@
             },
             "response": {
                 "model": "claude-haiku-5-5",
-                "id": "msg_011Ci3A9YbbBCzX3cYiJ6Wd3",
+                "id": "msg_011Ci3AjCkwSzZ2ZcmqRza6d",
                 "type": "message",
                 "role": "assistant",
                 "content": [
                     {
                         "type": "thinking",
                         "thinking": "",
-                        "signature": "CAQS5wYKEAgUGAI4AUIIdGhpbmtpbmcSDF6L0tPWOI0BFAWnVxoM0zTDfrtsIA9qO4RjIjBB50SvmKlwWjMffaE3FhvWxJbenRZuzikBUsxgvT+mk1Ox0CMWJitR8DBHCHyyMGQqhAbCHfyaQytpnJz4nWIXtgiZUv4D/QI5ftuZeSySoPjmgUzTmjfgSNi2ZnojG3hEyL3JZDadhxRgnSeJTOCLdO2+PkfJQK6cfEHobF3/I2HCcXpjvMHSmSHW/7zcFy/YT2g+hq4KUyKrN28Cl2Q2BFWYnM4+lvizp3ovlxx0De3ayw1gj96I+T7dquO1GbN9mG+SYl4bZNZF/R/Kau0deabLtBoPriwFP906eaCyl6xmzaRLubfwbEfwGXHOur1uOwfp3WmBQWYzga+OusdylFrFkbeu5cgeah0MAKOYqmrGO2fzoNj8Lg0IwS/ts44n0mDK2LbwEH43Qs3YISyTffhN9ZwUvxvQHg7WY5AAgu4yKNykL/oF23Uli6efE9WU/xaRnnKHryU5LmS4jK6EF4x2FURFOAjlAo9EkUdGv8ys0ZKNMdhku4X5VLAEY1QM5YQHrrDwUQm+mP91DQIkz3RvNyWBvH37AWQb6yzTV4V3h93xOsAjeNvSopQ0nMHUV7aH9KY7YLtWb/F/NjLkVKZf42fEFKUXbnUTXVyyZlHcPpBwHF+W7PcqtrTo35l8rLOdD7FTkE5IspeizRnxmKBxzFB514joBCy1fvEMd6hyMTkxIX3l8JW/u+WxhwNe+XpEFT9DAwEkLJ+iWhAcIrJJaKZqFtGYYGMweolTier4YD5dH7WPYFba0V73jKPoP4G9WY4Wz3B9q3VN7vHf/qIzfuaC19PjTpMjrO7/XwD6wX0jeRCJFijqkCXuf+y8CfQJ0ROT7Cc0raHR/lQPGFCpPeG67ptRjgEKCwkhaIZQjxGvWpYw+CwNtuFjQnXHLLUggTlxMO87D4n/RNuA9DY575A17Y6gewpuZK0bP/K1nyO/9P7w0cVtuxhzgd/yuUsdFe61TJCfmbrT63ZuclUKPO47UK7FybLko/ibTlKpyvPcPYaZJFuUHq/GE458Aokk/OyEwYMRifSkzpFs+JKBrVDesnMKc1zJKn9s4iEtJZwsekXOhgjFKooUjU0L3PsEOPrtGAE="
+                        "signature": "CAQShgcKEAgUGAI4AUIIdGhpbmtpbmcSDBl2gny+5YLnhWq+OxoMou0Gka9MBK56Gg5kIjAwlZcEppThCmI6tKa7j9g1uI/rcPW7Ei5FuZ6dOVy95zgrx5zlBNCCKALZtg6t4oAqowZ/LMuqv58Jg4B4q8ZOrfofqfECvr2XPYVXFZ88w+CLYFdWlc107887YESrUn2xuk0NLq9xdzrIypJ8NkadkV/y++DuGpp45PBFaWbPUza34CXlyW4hr8ijMTstvGtPq7rEWyi8bGqTBQpMS8h8pLUt3mrpeMBZ2gvBuUBF1EnF5hTY/zzCkVX2LZngCigg4tjXaObu1PVgEltM/Vbe2UZxBm+PvELfJhRSGvwvrgicgcikb02c807crUQUoHmxinW75YssMkiEmuy33fcnUwYQK71reXwTJNFmonqgrhmtHpxylyqE/9MxWQId/7ohvIL1Wqz9aUSB+InIJxhElVnt0UR507wVdlqMm4zrNQtXCHTretT+ObEBDFE+Vcrs+v/S8wFhUOHh7uQVps0fpdeM2EakF5FLFs9rtnqshrl7ZjtAAtazDfSo3bcLT+PWmE1UJPCGwe8haRYoIF0+oxNsNCz1QgAQwrTCfXCkRy2tMXIhO/jRm3WOy9xCj1xLVcn+BSoXg2MxrDD0wQhFLrbfY1tDhuUoxq/XVy+sx8nfNHNLEh0fX0PMYxYsaJiYOxS6+qwyV2E3SqaQ7FcUFjnXoTVFi/5FdFnQG+C4QgMiMpRRLRFCZ0vxBTZPXYDPMODVTbzCqwaoToPSwChjZRiC06/C7bkrQMQ/wf4UHzqgsXnvCZw1RJ6eGfe9AxuwBgI6Zhthsooxlm5Lsw0sEU9EqFkkxftQaqWC7zad2ew3IWsotj9vxtd+UgnFPSwgT930aJOo1IxkLwzCY5v9jDxd3lZ53Xz/93sGGhj/dOYHsOJKrgXaoMxv1tWtQ8lKGr0v8pNUMgPzneA5pKev/21ntFGbAAhLZf0xvFY2vj9CPJTdfGk/DyLuKIRm+ShBK8Zu1ocWUdm9WbltJytX+vbNIu+ce8D0oau2MUb4Y6m0S1utOnAljNpboopEeqDN9mfJd6kwEZcSUbQ0K+zwfParT2MeULz7AIcogABPuRykAisdYnpiofG5taEoSlLV5yEXGaCG/O5ktgBsmuuZPWk8WuF5Pd/DbhHfHvYDX5TsCVmGpBgB"
                     },
                     {
                         "type": "tool_use",
-                        "id": "toolu_01F6nBbr6T1Ky6ExdWgQm22F",
+                        "id": "toolu_016kukuunK6x8kCVGa5kbb5k",
                         "name": "run_sql",
                         "input": {
-                            "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_deal_amount, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31'"
+                            "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_deal_amount, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= DATE '2025-01-01' AND deal_date <= DATE '2025-12-31'"
                         },
                         "caller": {
                             "type": "direct"
@@ -120,9 +120,9 @@
                         "ephemeral_5m_input_tokens": 0,
                         "ephemeral_1h_input_tokens": 0
                     },
-                    "output_tokens": 279,
+                    "output_tokens": 303,
                     "output_tokens_details": {
-                        "thinking_tokens": 108
+                        "thinking_tokens": 126
                     },
                     "service_tier": "standard",
                     "inference_geo": "global",
@@ -156,14 +156,14 @@
                             {
                                 "type": "thinking",
                                 "thinking": "",
-                                "signature": "CAQS5wYKEAgUGAI4AUIIdGhpbmtpbmcSDF6L0tPWOI0BFAWnVxoM0zTDfrtsIA9qO4RjIjBB50SvmKlwWjMffaE3FhvWxJbenRZuzikBUsxgvT+mk1Ox0CMWJitR8DBHCHyyMGQqhAbCHfyaQytpnJz4nWIXtgiZUv4D/QI5ftuZeSySoPjmgUzTmjfgSNi2ZnojG3hEyL3JZDadhxRgnSeJTOCLdO2+PkfJQK6cfEHobF3/I2HCcXpjvMHSmSHW/7zcFy/YT2g+hq4KUyKrN28Cl2Q2BFWYnM4+lvizp3ovlxx0De3ayw1gj96I+T7dquO1GbN9mG+SYl4bZNZF/R/Kau0deabLtBoPriwFP906eaCyl6xmzaRLubfwbEfwGXHOur1uOwfp3WmBQWYzga+OusdylFrFkbeu5cgeah0MAKOYqmrGO2fzoNj8Lg0IwS/ts44n0mDK2LbwEH43Qs3YISyTffhN9ZwUvxvQHg7WY5AAgu4yKNykL/oF23Uli6efE9WU/xaRnnKHryU5LmS4jK6EF4x2FURFOAjlAo9EkUdGv8ys0ZKNMdhku4X5VLAEY1QM5YQHrrDwUQm+mP91DQIkz3RvNyWBvH37AWQb6yzTV4V3h93xOsAjeNvSopQ0nMHUV7aH9KY7YLtWb/F/NjLkVKZf42fEFKUXbnUTXVyyZlHcPpBwHF+W7PcqtrTo35l8rLOdD7FTkE5IspeizRnxmKBxzFB514joBCy1fvEMd6hyMTkxIX3l8JW/u+WxhwNe+XpEFT9DAwEkLJ+iWhAcIrJJaKZqFtGYYGMweolTier4YD5dH7WPYFba0V73jKPoP4G9WY4Wz3B9q3VN7vHf/qIzfuaC19PjTpMjrO7/XwD6wX0jeRCJFijqkCXuf+y8CfQJ0ROT7Cc0raHR/lQPGFCpPeG67ptRjgEKCwkhaIZQjxGvWpYw+CwNtuFjQnXHLLUggTlxMO87D4n/RNuA9DY575A17Y6gewpuZK0bP/K1nyO/9P7w0cVtuxhzgd/yuUsdFe61TJCfmbrT63ZuclUKPO47UK7FybLko/ibTlKpyvPcPYaZJFuUHq/GE458Aokk/OyEwYMRifSkzpFs+JKBrVDesnMKc1zJKn9s4iEtJZwsekXOhgjFKooUjU0L3PsEOPrtGAE="
+                                "signature": "CAQShgcKEAgUGAI4AUIIdGhpbmtpbmcSDBl2gny+5YLnhWq+OxoMou0Gka9MBK56Gg5kIjAwlZcEppThCmI6tKa7j9g1uI/rcPW7Ei5FuZ6dOVy95zgrx5zlBNCCKALZtg6t4oAqowZ/LMuqv58Jg4B4q8ZOrfofqfECvr2XPYVXFZ88w+CLYFdWlc107887YESrUn2xuk0NLq9xdzrIypJ8NkadkV/y++DuGpp45PBFaWbPUza34CXlyW4hr8ijMTstvGtPq7rEWyi8bGqTBQpMS8h8pLUt3mrpeMBZ2gvBuUBF1EnF5hTY/zzCkVX2LZngCigg4tjXaObu1PVgEltM/Vbe2UZxBm+PvELfJhRSGvwvrgicgcikb02c807crUQUoHmxinW75YssMkiEmuy33fcnUwYQK71reXwTJNFmonqgrhmtHpxylyqE/9MxWQId/7ohvIL1Wqz9aUSB+InIJxhElVnt0UR507wVdlqMm4zrNQtXCHTretT+ObEBDFE+Vcrs+v/S8wFhUOHh7uQVps0fpdeM2EakF5FLFs9rtnqshrl7ZjtAAtazDfSo3bcLT+PWmE1UJPCGwe8haRYoIF0+oxNsNCz1QgAQwrTCfXCkRy2tMXIhO/jRm3WOy9xCj1xLVcn+BSoXg2MxrDD0wQhFLrbfY1tDhuUoxq/XVy+sx8nfNHNLEh0fX0PMYxYsaJiYOxS6+qwyV2E3SqaQ7FcUFjnXoTVFi/5FdFnQG+C4QgMiMpRRLRFCZ0vxBTZPXYDPMODVTbzCqwaoToPSwChjZRiC06/C7bkrQMQ/wf4UHzqgsXnvCZw1RJ6eGfe9AxuwBgI6Zhthsooxlm5Lsw0sEU9EqFkkxftQaqWC7zad2ew3IWsotj9vxtd+UgnFPSwgT930aJOo1IxkLwzCY5v9jDxd3lZ53Xz/93sGGhj/dOYHsOJKrgXaoMxv1tWtQ8lKGr0v8pNUMgPzneA5pKev/21ntFGbAAhLZf0xvFY2vj9CPJTdfGk/DyLuKIRm+ShBK8Zu1ocWUdm9WbltJytX+vbNIu+ce8D0oau2MUb4Y6m0S1utOnAljNpboopEeqDN9mfJd6kwEZcSUbQ0K+zwfParT2MeULz7AIcogABPuRykAisdYnpiofG5taEoSlLV5yEXGaCG/O5ktgBsmuuZPWk8WuF5Pd/DbhHfHvYDX5TsCVmGpBgB"
                             },
                             {
                                 "type": "tool_use",
-                                "id": "toolu_01F6nBbr6T1Ky6ExdWgQm22F",
+                                "id": "toolu_016kukuunK6x8kCVGa5kbb5k",
                                 "name": "run_sql",
                                 "input": {
-                                    "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_deal_amount, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31'"
+                                    "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_deal_amount, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= DATE '2025-01-01' AND deal_date <= DATE '2025-12-31'"
                                 },
                                 "caller": {
                                     "type": "direct"
@@ -176,8 +176,8 @@
                         "content": [
                             {
                                 "type": "tool_result",
-                                "tool_use_id": "toolu_01F6nBbr6T1Ky6ExdWgQm22F",
-                                "content": "{\"columns\":[\"avg_deal_amount\",\"trade_count\"],\"rows\":[{\"avg_deal_amount\":\"130820\",\"trade_count\":24}]}"
+                                "tool_use_id": "toolu_016kukuunK6x8kCVGa5kbb5k",
+                                "content": "{\"columns\":[\"avg_deal_amount\",\"trade_count\"],\"rows\":[{\"avg_deal_amount\":\"126718\",\"trade_count\":24}]}"
                             }
                         ]
                     }
@@ -247,13 +247,13 @@
             },
             "response": {
                 "model": "claude-haiku-5-5",
-                "id": "msg_011Ci3A9pXnye725ZMv8wFUW",
+                "id": "msg_011Ci3AjQd4u2ayWc3EQ4tz7",
                 "type": "message",
                 "role": "assistant",
                 "content": [
                     {
                         "type": "text",
-                        "text": "{\"answer\":\"2025년(작년) 마포구 전용 84㎡ 이상 85㎡ 미만 아파트의 평균 매매 실거래가는 약 13억 820만 원입니다. 계산 기준: 지역은 마포구, 기간은 2025년 1월 1일~12월 31일, 면적은 84㎡ 이상 85㎡ 미만, 산술평균, 거래 건수는 24건입니다.\",\"chart\":null}"
+                        "text": "{\"answer\":\"2025년 마포구 전용 84㎡(84 이상 85 미만) 아파트의 평균 거래가는 12억 6,718만 원입니다. 계산 기준: 지역 마포구, 기간 2025년 1월 1일~12월 31일, 평균(중앙값 아님), 거래 24건.\",\"chart\":null}"
                     }
                 ],
                 "container": null,
@@ -261,14 +261,14 @@
                 "stop_sequence": null,
                 "stop_details": null,
                 "usage": {
-                    "input_tokens": 2581,
+                    "input_tokens": 2605,
                     "cache_creation_input_tokens": 0,
                     "cache_read_input_tokens": 0,
                     "cache_creation": {
                         "ephemeral_5m_input_tokens": 0,
                         "ephemeral_1h_input_tokens": 0
                     },
-                    "output_tokens": 157,
+                    "output_tokens": 121,
                     "output_tokens_details": {
                         "thinking_tokens": 0
                     },
@@ -281,19 +281,19 @@
         }
     ],
     "result": {
-        "answer": "2025년(작년) 마포구 전용 84㎡ 이상 85㎡ 미만 아파트의 평균 매매 실거래가는 약 13억 820만 원입니다. 계산 기준: 지역은 마포구, 기간은 2025년 1월 1일~12월 31일, 면적은 84㎡ 이상 85㎡ 미만, 산술평균, 거래 건수는 24건입니다.",
-        "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_deal_amount, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31'",
+        "answer": "2025년 마포구 전용 84㎡(84 이상 85 미만) 아파트의 평균 거래가는 12억 6,718만 원입니다. 계산 기준: 지역 마포구, 기간 2025년 1월 1일~12월 31일, 평균(중앙값 아님), 거래 24건.",
+        "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_deal_amount, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= DATE '2025-01-01' AND deal_date <= DATE '2025-12-31'",
         "columns": ["avg_deal_amount", "trade_count"],
         "rows": [
             {
-                "avg_deal_amount": "130820",
+                "avg_deal_amount": "126718",
                 "trade_count": 24
             }
         ],
         "chart": null,
         "usage": {
-            "input_tokens": 4826,
-            "output_tokens": 436,
+            "input_tokens": 4850,
+            "output_tokens": 424,
             "cache_read_input_tokens": 0,
             "cache_creation_input_tokens": 0
         }

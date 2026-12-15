@@ -6,7 +6,7 @@ select g.code, g.name, g.umd, '샘플' || g.name || '아파트' || a.n,
        a.area, 3 + (m.i + a.n) % 15,
        -- 구별 ㎡당 기준가(만원) × 면적 × 월 0.3% 상승 + 단지별 차이
        round(g.base * a.area * (1 + 0.003 * m.i) * (1 + 0.02 * a.n))::int,
-       (date '2024-01-01' + make_interval(months => m.i) + make_interval(days => a.n * 6))::date,
+       (date '2024-12-01' + make_interval(months => m.i) + make_interval(days => a.n * 6))::date,
        2000 + a.n * 4
 from (values ('11440', '마포구', '아현동', 1400),
              ('11170', '용산구', '이촌동', 1600),

@@ -46,7 +46,7 @@
 | 저장 | DB 읽기·쓰기, 외부 API 호출만 | `conversation/conversation.repository.ts`, `sql/trade-query.repository.ts`(읽기 전용 풀), `ingest/trade.repository.ts`, `llm/llm.client.ts` (`LlmClient` 인터페이스 + `ClaudeLlmClient`), `ingest/molit.client.ts` (`MolitClient`) | e2e에 포함 |
 
 - 읽기 쉬움의 기준: `ChatService.ask()` 하나만 읽어도 이력 조회 → LLM 호출 → SQL 실행 → 결과 전달 → 답변 저장의 흐름이 보여야 한다. 프롬프트, SQL 검사, 외부 통신처럼 긴 부분만 분리한다. 범용 에이전트 프레임워크, 상속 구조, 여러 공급자 공통 추상화는 두지 않는다.
-- 개발용 샘플 데이터: `apps/api/src/db/seed.sql`(마포·용산·성동·강남 4개구 × 2024-01~2025-12, 수백 행, **가짜 값**). e2e와 실제 Claude 수동 확인에 쓴다. 실제 데이터는 T5 적재 이후 사용한다.
+- 개발용 샘플 데이터: `apps/api/src/db/seed.sql`(마포·용산·성동·강남 4개구 × 2024-12~2026-11, 수백 행, **가짜 값**). e2e와 실제 Claude 수동 확인에 쓴다. 실제 데이터는 T5 적재 이후 사용한다.
 
 ### 폴더 구조
 ```
