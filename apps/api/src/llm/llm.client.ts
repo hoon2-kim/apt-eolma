@@ -30,6 +30,26 @@ export const LLM_CLIENT = Symbol('LLM_CLIENT');
 
 export type LlmEffort = NonNullable<Anthropic.OutputConfig['effort']>;
 
+const LLM_EFFORTS: readonly LlmEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * 환경변수 LLM_EFFORT를 읽는다. 없으면 medium.
+ * 오타(예: Medium)를 그대로 보내면 서버는 멀쩡히 뜨고 첫 질문에서야 API가 400을 낸다. 그래서 앱 시작 때 실패시킨다.
+ * SDK가 새 effort 값을 추가하면 LLM_EFFORTS에도 넣어야 쓸 수 있다.
+ */
+export function parseLlmEffort(value: string | undefined): LlmEffort {
+    if (value === undefined) {
+        return 'medium';
+    }
+
+    const effort = LLM_EFFORTS.find((allowed) => allowed === value);
+    if (!effort) {
+        throw new Error(`LLM_EFFORT는 ${LLM_EFFORTS.join('·')} 중 하나여야 합니다: "${value}"`);
+    }
+
+    return effort;
+}
+
 export interface LlmRequest {
     system: Anthropic.TextBlockParam[];
     messages: Anthropic.MessageParam[];

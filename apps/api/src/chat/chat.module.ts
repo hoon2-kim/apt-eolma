@@ -8,10 +8,11 @@
  */
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 
 import { ConversationRepository } from '../conversation/conversation.repository';
-import { ClaudeLlmClient, LLM_CLIENT, type LlmEffort } from '../llm/llm.client';
+import { createPool } from '../db/database.module';
+import { ClaudeLlmClient, LLM_CLIENT, parseLlmEffort } from '../llm/llm.client';
 import { SqlGuard } from '../sql/sql-guard';
 import { TradeQueryRepository } from '../sql/trade-query.repository';
 import { ChatController } from './chat.controller';
@@ -19,9 +20,15 @@ import { ChatService } from './chat.service';
 
 const READONLY_POOL = Symbol('READONLY_POOL');
 
+/**
+ * 조회 DB 연결을 기다리는 최대 시간. pg 기본값은 "제한 없음"이라, 연결만 받고 응답하지 않는 DB(멈춘 서버·방화벽)를
+ * 만나면 질문 요청이 끝나지 않는다. 넘기면 ChatService가 503으로 바꾼다.
+ */
+const READONLY_CONNECT_TIMEOUT_MS = 3000;
+
 function createClaudeLlmClient(): ClaudeLlmClient {
     const model = process.env.LLM_MODEL ?? 'claude-haiku-5-5';
-    const effort = (process.env.LLM_EFFORT ?? 'medium') as LlmEffort;
+    const effort = parseLlmEffort(process.env.LLM_EFFORT);
 
     return new ClaudeLlmClient(new Anthropic(), { model, effort });
 }
@@ -39,7 +46,7 @@ function createReadonlyPool(): Pool {
         );
     }
 
-    return new Pool({ connectionString });
+    return createPool(connectionString, { connectionTimeoutMillis: READONLY_CONNECT_TIMEOUT_MS });
 }
 
 @Module({

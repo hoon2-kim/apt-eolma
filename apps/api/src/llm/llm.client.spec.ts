@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
 import { ANSWER_SCHEMA } from '../chat/answer.schema';
-import { ClaudeLlmClient, RUN_SQL_TOOL_NAME } from './llm.client';
+import { ClaudeLlmClient, RUN_SQL_TOOL_NAME, parseLlmEffort } from './llm.client';
 
 describe('ClaudeLlmClient', () => {
     const fakeResponse = { id: 'msg_1', content: [] } as unknown as Anthropic.Message;
@@ -110,5 +110,20 @@ describe('ANSWER_SCHEMA', () => {
             required: ['answer', 'chart'],
             additionalProperties: false,
         });
+    });
+});
+
+describe('parseLlmEffort', () => {
+    it('값이 없으면 medium이다', () => {
+        expect(parseLlmEffort(undefined)).toBe('medium');
+    });
+
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'])('%s는 그대로 받는다', (value) => {
+        expect(parseLlmEffort(value)).toBe(value);
+    });
+
+    // 그대로 두면 첫 질문에서야 API가 400을 내고, 그 사이 서버는 정상처럼 보인다
+    it.each(['Medium', 'mid', ''])('허용하지 않는 값 %p는 시작할 때 오류를 던진다', (value) => {
+        expect(() => parseLlmEffort(value)).toThrow('LLM_EFFORT');
     });
 });

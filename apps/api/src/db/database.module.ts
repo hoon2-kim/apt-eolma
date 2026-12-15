@@ -1,6 +1,6 @@
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
-import { Pool, types } from 'pg';
+import { Pool, type PoolConfig, types } from 'pg';
 import type { Database } from './schema';
 
 export const DB = Symbol('DB');
@@ -35,10 +35,29 @@ types.setTypeParser(types.builtins.INT8, (value) => {
  */
 types.setTypeParser(types.builtins.DATE, (value) => value);
 
+const logger = new Logger('Database');
+
+/**
+ * pg 연결 풀을 만든다. 앱의 두 풀(일반 계정·읽기 전용 계정)은 모두 이 함수로 만든다.
+ *
+ * 쉬고 있던 연결이 끊기면(DB 재시작·네트워크 끊김) 풀이 error 이벤트를 낸다. 리스너가 없으면 Node가 그 이벤트를
+ * 예외로 던져 서버 프로세스가 통째로 죽는다(node-postgres 문서). 끊긴 연결은 풀이 알아서 버리고 다음 요청에
+ * 새로 맺으므로, 여기서는 로그만 남긴다. 리스너를 지우면 DB가 한 번 재시작될 때 API 서버도 같이 죽는다.
+ */
+export function createPool(connectionString: string, options: PoolConfig = {}): Pool {
+    const pool = new Pool({ connectionString, ...options });
+
+    pool.on('error', (error) => {
+        logger.error(`쉬고 있던 DB 연결이 끊겼습니다: ${error.message}`);
+    });
+
+    return pool;
+}
+
 /** 일반 계정용 Kysely 인스턴스를 만든다. 앱(DatabaseModule), 마이그레이션, 테스트가 같이 쓴다. */
 export function createDb(connectionString: string): Kysely<Database> {
     return new Kysely<Database>({
-        dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
+        dialect: new PostgresDialect({ pool: createPool(connectionString) }),
     });
 }
 

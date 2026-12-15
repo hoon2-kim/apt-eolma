@@ -1,3 +1,6 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { ServiceUnavailableException } from '@nestjs/common';
+
 import {
     ScriptedLlmClient,
     finalAnswer,
@@ -8,7 +11,7 @@ import {
 } from '../../test/fakes/scripted-llm.client';
 import type { ConversationRepository } from '../conversation/conversation.repository';
 import type { SqlGuard } from '../sql/sql-guard';
-import type { TradeQueryRepository } from '../sql/trade-query.repository';
+import { QueryDbUnavailableError, type TradeQueryRepository } from '../sql/trade-query.repository';
 import { ChatService, FALLBACK_ANSWER, correctChart } from './chat.service';
 
 describe('correctChart', () => {
@@ -291,5 +294,58 @@ describe('ChatService.ask 실패 처리', () => {
             '질문',
             expect.objectContaining({ usage: total }),
         );
+    });
+
+    describe('장애와 설정 오류 구분', () => {
+        const headers = new Headers();
+
+        // 일시 장애: 잠시 뒤 다시 하면 될 수 있으니 503
+        it.each([
+            ['연결 실패', new Anthropic.APIConnectionError({ message: 'connect ECONNREFUSED' })],
+            ['429', new Anthropic.RateLimitError(429, undefined, 'rate limited', headers)],
+            ['500', new Anthropic.InternalServerError(500, undefined, 'internal', headers)],
+            ['529', new Anthropic.InternalServerError(529, undefined, 'overloaded', headers)],
+        ])(
+            'LLM API %s는 503(LLM 서비스를 사용할 수 없습니다)이고 저장하지 않는다',
+            async (_name, error) => {
+                llm.script(error);
+
+                const asking = chat.ask('conv-1', '질문');
+
+                await expect(asking).rejects.toBeInstanceOf(ServiceUnavailableException);
+                await expect(asking).rejects.toThrow('LLM 서비스를 사용할 수 없습니다');
+                expect(saveTurn).not.toHaveBeenCalled();
+            },
+        );
+
+        // 키·모델 이름·요청 모양이 틀린 것은 다시 해도 안 되는 설정·코드 문제라 500으로 둔다
+        it.each([
+            ['400', new Anthropic.BadRequestError(400, undefined, 'bad request', headers)],
+            [
+                '401',
+                new Anthropic.AuthenticationError(401, undefined, 'invalid x-api-key', headers),
+            ],
+            ['403', new Anthropic.PermissionDeniedError(403, undefined, 'forbidden', headers)],
+            ['404', new Anthropic.NotFoundError(404, undefined, 'model not found', headers)],
+        ])('LLM API %s는 503으로 바꾸지 않고 그대로 던진다(500)', async (_name, error) => {
+            llm.script(error);
+
+            await expect(chat.ask('conv-1', '질문')).rejects.toBe(error);
+            expect(saveTurn).not.toHaveBeenCalled();
+        });
+
+        it('조회 DB에 연결하지 못하면 LLM에 돌려주지 않고 503(데이터베이스를 사용할 수 없습니다)이며 저장하지 않는다', async () => {
+            runQuery.mockRejectedValue(
+                new QueryDbUnavailableError(new Error('connect ECONNREFUSED')),
+            );
+            llm.script(toolUse(GOOD_SQL), finalAnswer({ answer: '쓰이면 안 됨', chart: null }));
+
+            const asking = chat.ask('conv-1', '질문');
+
+            await expect(asking).rejects.toBeInstanceOf(ServiceUnavailableException);
+            await expect(asking).rejects.toThrow('데이터베이스를 사용할 수 없습니다');
+            expect(llm.requests).toHaveLength(1);
+            expect(saveTurn).not.toHaveBeenCalled();
+        });
     });
 });

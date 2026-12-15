@@ -12,7 +12,8 @@
  *   - 4번째 호출에서도 도구를 요청함(한도 초과)
  *   - 성공한 run_sql 없이 답함(조회 없이 만든 숫자일 수 있다. 인사말도 여기에 걸린다)
  *   - stop_reason이 refusal(거부)·max_tokens(길이 초과로 잘림). 잘린 JSON은 파싱하면 500이 나므로 읽지 않는다
- * LLM API 자체가 실패하면(연결 실패·5xx·재시도가 소진된 429) 503이고 아무것도 저장하지 않는다.
+ * LLM API가 일시 장애(연결 실패·5xx·재시도가 소진된 429)이거나 run_sql 중 조회 DB에 연결하지 못하면
+ * 503이고 아무것도 저장하지 않는다. LLM API의 400·401·403·404(키·모델 이름·요청 모양 문제)는 500이다.
  *
  * 도구 루프 용어: Claude가 "이 SQL 실행해 줘"(tool_use)라고 답하면, 우리가 실행해서
  * 결과(tool_result)를 다음 요청에 붙여 보낸다. Claude는 그 결과를 보고 SQL을 고치거나 최종 답을 낸다.
@@ -29,7 +30,7 @@ import {
 } from '../conversation/conversation.repository';
 import { LLM_CLIENT, type LlmClient, type LlmRequest } from '../llm/llm.client';
 import { SqlGuard } from '../sql/sql-guard';
-import { TradeQueryRepository } from '../sql/trade-query.repository';
+import { QueryDbUnavailableError, TradeQueryRepository } from '../sql/trade-query.repository';
 import type { Answer, Chart } from './answer.schema';
 import { buildSystemPrompt } from './prompt';
 
@@ -158,14 +159,15 @@ export class ChatService {
     }
 
     /**
-     * Anthropic SDK의 API 오류만 503으로 바꾼다. SDK가 429·5xx를 이미 몇 번 재시도한 뒤라 지금 다시 해도 소용없다.
-     * 그 밖의 예외(코드 버그)는 그대로 500으로 두어야 장애와 버그가 섞이지 않는다.
+     * Anthropic SDK 오류 중 일시 장애(연결 실패·429·5xx)만 503으로 바꾼다. SDK가 이미 몇 번 재시도한 뒤라 지금 다시 해도 소용없다.
+     * 400·401·403·404는 키·모델 이름·요청 모양이 틀린 것이라 기다려도 낫지 않는다. 코드 버그와 함께 그대로 500으로 두어야
+     * "잠시 뒤 다시 시도"할 장애와 고쳐야 할 설정 문제가 섞이지 않는다.
      */
     private async callLlm(request: LlmRequest): Promise<Anthropic.Message> {
         try {
             return await this.llm.create(request);
         } catch (error) {
-            if (error instanceof Anthropic.APIError) {
+            if (isTemporaryLlmFailure(error)) {
                 throw new ServiceUnavailableException({
                     statusCode: 503,
                     message: 'LLM 서비스를 사용할 수 없습니다',
@@ -177,8 +179,9 @@ export class ChatService {
     }
 
     /**
-     * run_sql 한 번 실행. 가드 거부·DB 오류는 예외로 끝내지 않고 is_error tool_result로 돌려준다.
+     * run_sql 한 번 실행. 가드 거부·SQL 오류는 예외로 끝내지 않고 is_error tool_result로 돌려준다.
      * Claude가 오류 메시지를 읽고 SQL을 고쳐 다시 부르게 하기 위해서다.
+     * 조회 DB에 닿지 못한 경우만 예외(503)로 끝낸다. SQL을 고쳐도 소용없어 LLM에 돌려주면 비용만 든다.
      */
     private async runSql(
         toolUse: Anthropic.ToolUseBlock,
@@ -197,6 +200,13 @@ export class ChatService {
 
             return { result, run: { sql: input.sql, columns, rows } };
         } catch (error) {
+            if (error instanceof QueryDbUnavailableError) {
+                throw new ServiceUnavailableException({
+                    statusCode: 503,
+                    message: '데이터베이스를 사용할 수 없습니다',
+                });
+            }
+
             const message = error instanceof Error ? error.message : String(error);
 
             const result: Anthropic.ToolResultBlockParam = {
@@ -209,6 +219,19 @@ export class ChatService {
             return { result, run: null };
         }
     }
+}
+
+/** 연결 실패(연결 시간 초과 포함)·429·5xx. 요청 취소(APIUserAbortError)처럼 상태 코드가 없는 다른 오류는 아니다. */
+function isTemporaryLlmFailure(error: unknown): boolean {
+    if (error instanceof Anthropic.APIConnectionError) {
+        return true;
+    }
+
+    if (!(error instanceof Anthropic.APIError) || error.status === undefined) {
+        return false;
+    }
+
+    return error.status === 429 || error.status >= 500;
 }
 
 /**
