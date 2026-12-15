@@ -117,9 +117,11 @@ export class ChatService {
             const response = await this.callLlm({ system, messages });
             addUsage(usage, response.usage);
 
-            const stoppedEarly =
-                response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens';
-            if (stoppedEarly) {
+            // 도구 요청(tool_use)이나 정상 완료(end_turn)가 아니면 답이 미완성일 수 있어 안내 응답으로 끝낸다.
+            // refusal(거부), max_tokens·model_context_window_exceeded(잘린 JSON), pause_turn·stop_sequence 등.
+            const finished =
+                response.stop_reason === 'tool_use' || response.stop_reason === 'end_turn';
+            if (!finished) {
                 break;
             }
 
@@ -238,8 +240,9 @@ function toResult(answer: Answer | null, lastRun: SqlRun | null, usage: TokenUsa
 }
 
 /**
- * 최종 응답의 text 블록은 output_config.format 덕분에 answer.schema.ts 모양의 JSON이다.
- * end_turn으로 끝난 응답만 여기 오므로 JSON이 잘려 있지 않다(잘린 max_tokens 응답은 ask()에서 먼저 걸러진다).
+ * 최종 응답의 text 블록을 answer.schema.ts 모양으로 읽는다. 읽지 못하거나 모양이 다르면 null(안내 응답)이다.
+ * 구조화 출력(output_config.format)이 스키마를 보장하므로 보통은 통과한다. 그래도 형변환(as Answer)만 하면
+ * answer가 숫자여도 그대로 응답·저장되므로 방어로 검사한다. end_turn이 아닌 응답은 ask()에서 먼저 걸러진다.
  */
 function parseAnswer(response: Anthropic.Message): Answer | null {
     const textBlock = response.content.find((block) => block.type === 'text');
@@ -248,7 +251,34 @@ function parseAnswer(response: Anthropic.Message): Answer | null {
         return null;
     }
 
-    return JSON.parse(textBlock.text) as Answer;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(textBlock.text);
+    } catch {
+        return null;
+    }
+
+    return isAnswer(parsed) ? parsed : null;
+}
+
+function isAnswer(value: unknown): value is Answer {
+    const candidate = value as Partial<Answer> | null;
+
+    if (typeof candidate?.answer !== 'string') {
+        return false;
+    }
+
+    const chart = candidate.chart;
+    if (chart === null) {
+        return true;
+    }
+
+    return (
+        typeof chart === 'object' &&
+        (chart.type === 'line' || chart.type === 'bar') &&
+        typeof chart.x === 'string' &&
+        typeof chart.y === 'string'
+    );
 }
 
 function emptyUsage(): TokenUsage {

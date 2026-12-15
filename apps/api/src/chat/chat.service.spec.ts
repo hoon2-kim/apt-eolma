@@ -1,6 +1,7 @@
 import {
     ScriptedLlmClient,
     finalAnswer,
+    rawFinalText,
     stoppedAnswer,
     toolUse,
     withUsage,
@@ -42,6 +43,8 @@ const FALLBACK = { answer: FALLBACK_ANSWER, sql: null, columns: [], rows: [], ch
 
 const GOOD_SQL = 'select sgg_name, count(*) as n from apt_trade group by 1';
 const BAD_SQL = 'select * from no_such_table';
+const REJECTED_SQL = 'select * from message';
+const OTHER_SQL = 'select sgg_name, avg(deal_amount) as avg_amount from apt_trade group by 1';
 const ROWS = [{ sgg_name: '강남구', n: 96 }];
 
 describe('ChatService.ask 실패 처리', () => {
@@ -55,7 +58,12 @@ describe('ChatService.ask 실패 처리', () => {
         recentTurns: () => Promise.resolve([]),
         saveTurn,
     } as unknown as ConversationRepository;
-    const guard = { check: (sql: string) => Promise.resolve(sql) } as unknown as SqlGuard;
+    const guard = {
+        check: (sql: string) =>
+            sql === REJECTED_SQL
+                ? Promise.reject(new Error('apt_trade 밖의 테이블은 조회할 수 없습니다: message'))
+                : Promise.resolve(sql),
+    } as unknown as SqlGuard;
     const tradeQuery = { run: runQuery } as unknown as TradeQueryRepository;
 
     const chat = new ChatService(llm, conversations, guard, tradeQuery);
@@ -66,6 +74,10 @@ describe('ChatService.ask 실패 처리', () => {
         runQuery.mockImplementation((sql: string) => {
             if (sql === BAD_SQL) {
                 return Promise.reject(new Error('relation "no_such_table" does not exist'));
+            }
+
+            if (sql === OTHER_SQL) {
+                return Promise.resolve({ columns: ['sgg_name', 'avg_amount'], rows: [] });
             }
 
             return Promise.resolve({ columns: ['sgg_name', 'n'], rows: ROWS });
@@ -150,6 +162,103 @@ describe('ChatService.ask 실패 처리', () => {
 
         expect(result).toMatchObject(FALLBACK);
         expectSavedFallback();
+    });
+
+    it.each<[Parameters<typeof stoppedAnswer>[0]]>([
+        ['model_context_window_exceeded'],
+        ['pause_turn'],
+        ['stop_sequence'],
+    ])(
+        '최종 응답이 %s로 멈추면 잘린 JSON을 파싱하지 않고 안내 응답을 주며 메시지를 저장한다',
+        async (stopReason) => {
+            llm.script(toolUse(GOOD_SQL), stoppedAnswer(stopReason, '{"answer":"강남구는 9'));
+
+            const result = await chat.ask('conv-1', '질문');
+
+            expect(result).toMatchObject(FALLBACK);
+            expectSavedFallback();
+        },
+    );
+
+    it.each([
+        ['JSON이 아님', '강남구는 96건입니다.'],
+        ['answer가 문자열이 아님', JSON.stringify({ answer: 42, chart: null })],
+        ['answer가 없음', JSON.stringify({ chart: null })],
+        [
+            'chart 모양이 다름',
+            JSON.stringify({ answer: '96건', chart: { type: 'pie', x: 'a', y: 'b' } }),
+        ],
+    ])('최종 출력이 스키마와 다르면(%s) 안내 응답을 주며 메시지를 저장한다', async (_, text) => {
+        llm.script(toolUse(GOOD_SQL), rawFinalText(text));
+
+        const result = await chat.ask('conv-1', '질문');
+
+        expect(result).toMatchObject(FALLBACK);
+        expectSavedFallback();
+    });
+
+    it.each([
+        ['가드 거부', REJECTED_SQL, 'apt_trade 밖의 테이블'],
+        ['DB 오류', BAD_SQL, 'does not exist'],
+    ])(
+        '실행이 실패하면(%s) 오류 메시지를 is_error tool_result로 다음 호출에 넣는다',
+        async (_, sql, errorText) => {
+            llm.script(
+                toolUse(sql, 'toolu_1'),
+                toolUse(GOOD_SQL, 'toolu_2'),
+                finalAnswer({ answer: '96건', chart: null }),
+            );
+
+            await chat.ask('conv-1', '질문');
+
+            const secondCall = llm.requests[1].messages;
+            const lastTurn = secondCall[secondCall.length - 1];
+            expect(lastTurn).toEqual({
+                role: 'user',
+                content: [
+                    {
+                        type: 'tool_result',
+                        tool_use_id: 'toolu_1',
+                        content: expect.stringContaining(errorText),
+                        is_error: true,
+                    },
+                ],
+            });
+        },
+    );
+
+    it('성공한 조회가 둘이면 응답·저장의 sql과 chart 보정은 마지막 조회를 기준으로 한다', async () => {
+        llm.script(
+            toolUse(GOOD_SQL, 'toolu_1'),
+            toolUse(OTHER_SQL, 'toolu_2'),
+            finalAnswer({ answer: '평균입니다.', chart: { type: 'bar', x: 'sgg_name', y: 'n' } }),
+        );
+
+        const result = await chat.ask('conv-1', '질문');
+
+        expect(result).toMatchObject({
+            sql: OTHER_SQL,
+            columns: ['sgg_name', 'avg_amount'],
+            chart: null,
+        });
+        expect(saveTurn).toHaveBeenCalledWith(
+            'conv-1',
+            '질문',
+            expect.objectContaining({ answer: '평균입니다.', sql: OTHER_SQL }),
+        );
+
+        llm.script(
+            toolUse(GOOD_SQL, 'toolu_1'),
+            toolUse(OTHER_SQL, 'toolu_2'),
+            finalAnswer({
+                answer: '평균입니다.',
+                chart: { type: 'bar', x: 'sgg_name', y: 'avg_amount' },
+            }),
+        );
+
+        const kept = await chat.ask('conv-1', '질문');
+
+        expect(kept.chart).toEqual({ type: 'bar', x: 'sgg_name', y: 'avg_amount' });
     });
 
     it('LLM을 여러 번 부르면 네 가지 토큰을 모두 더해 응답과 저장에 담는다(null 캐시 값은 0)', async () => {

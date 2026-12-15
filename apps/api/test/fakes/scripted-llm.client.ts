@@ -83,12 +83,20 @@ export function withUsage(
     return { ...response, usage: { ...response.usage, ...usage } };
 }
 
-/** 끝까지 못 쓰고 멈춘 응답. refusal(거부)이나 max_tokens(길이 초과로 잘림)일 때 text는 미완성일 수 있다. */
+/**
+ * 끝까지 못 쓰고 멈춘 응답. refusal(거부)·max_tokens(출력 길이 초과)·model_context_window_exceeded(컨텍스트 초과)
+ * 등으로 멈추면 text는 미완성일 수 있다.
+ */
 export function stoppedAnswer(
-    stopReason: 'refusal' | 'max_tokens',
+    stopReason: Exclude<Anthropic.StopReason, 'end_turn' | 'tool_use'>,
     text: string,
 ): Anthropic.Message {
     const block = { type: 'text', text };
 
     return message([block], stopReason);
+}
+
+/** end_turn으로 끝났지만 text가 스키마 JSON이 아닌 응답(구조화 출력이 보장하므로 방어 테스트용). */
+export function rawFinalText(text: string): Anthropic.Message {
+    return message([{ type: 'text', text }], 'end_turn');
 }
