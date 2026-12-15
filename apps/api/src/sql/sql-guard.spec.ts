@@ -88,6 +88,23 @@ describe('SqlGuard', () => {
             "select query_to_xml('select * from message', true, true, '')",
         ],
         ['설정을 읽는 함수', "select current_setting('data_directory')"],
+        [
+            '문자열 속 SQL을 실행하는 함수(_and_xmlschema)',
+            "select query_to_xml_and_xmlschema('select * from pg_roles', true, false, '')",
+        ],
+        ['DB 전체를 XML로 내보내는 함수', "select database_to_xml_and_xmlschema(true, false, '')"],
+        [
+            '테이블을 XML로 내보내는 함수',
+            "select table_to_xml_and_xmlschema('message', true, false, '')",
+        ],
+        [
+            '문자열 속 SQL을 실행하는 ts_stat',
+            "select * from ts_stat('select to_tsvector(rolname) from pg_roles')",
+        ],
+        [
+            '문자열 속 SQL을 실행하는 ts_rewrite',
+            "select ts_rewrite('a'::tsquery, 'select rolname::tsquery, rolname::tsquery from pg_roles')",
+        ],
         ['SELECT·WITH가 아닌 문', 'explain select * from apt_trade'],
         ['문법 오류', 'select from from apt_trade'],
         ['빈 문자열', '   '],

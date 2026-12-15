@@ -1,4 +1,8 @@
+import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
+
+import { AppModule } from '../src/app.module';
+import { LLM_CLIENT } from '../src/llm/llm.client';
 import { createDb } from '../src/db/database.module';
 import { migrateToLatest } from '../src/db/migrate';
 import { TradeQueryRepository } from '../src/sql/trade-query.repository';
@@ -82,5 +86,54 @@ describe('TradeQueryRepository', () => {
 
         await expect(insert).rejects.toThrow(/permission denied/);
         expect(await countRows()).toBe(before);
+    });
+});
+
+/**
+ * 위 테스트는 테스트가 직접 만든 풀만 본다. 여기서는 앱 모듈이 실제로 주입한 저장소를 꺼내,
+ * 앱의 연결 설정이 apt_reader를 가리키는지 확인한다(설정을 DATABASE_URL로 잘못 바꾸면 여기서 깨진다).
+ */
+describe('앱에 주입된 TradeQueryRepository', () => {
+    function compileApp() {
+        return Test.createTestingModule({ imports: [AppModule] })
+            .overrideProvider(LLM_CLIENT)
+            .useValue({})
+            .compile();
+    }
+
+    it('읽기 전용 계정 apt_reader로 실행하고, apt_trade 밖의 테이블은 권한 오류다', async () => {
+        const app = await compileApp();
+        const repo = app.get(TradeQueryRepository);
+
+        try {
+            const { rows } = await repo.run('select current_user as who');
+            expect(rows).toEqual([{ who: 'apt_reader' }]);
+
+            await expect(repo.run('select id from message')).rejects.toThrow('permission denied');
+        } finally {
+            await app.close();
+        }
+    });
+
+    it('5초를 넘는 SQL은 statement_timeout으로 끊긴다', async () => {
+        const app = await compileApp();
+        const repo = app.get(TradeQueryRepository);
+
+        try {
+            await expect(repo.run('select pg_sleep(6)')).rejects.toThrow('statement timeout');
+        } finally {
+            await app.close();
+        }
+    }, 15_000);
+
+    it('DATABASE_READONLY_URL이 없으면 앱이 시작되지 않는다', async () => {
+        const saved = process.env.DATABASE_READONLY_URL;
+        delete process.env.DATABASE_READONLY_URL;
+
+        try {
+            await expect(compileApp()).rejects.toThrow('DATABASE_READONLY_URL');
+        } finally {
+            process.env.DATABASE_READONLY_URL = saved;
+        }
     });
 });

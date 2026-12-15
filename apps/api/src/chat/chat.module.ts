@@ -26,6 +26,22 @@ function createClaudeLlmClient(): ClaudeLlmClient {
     return new ClaudeLlmClient(new Anthropic(), { model, effort });
 }
 
+/**
+ * 주소가 없으면 pg가 기본값(PGUSER 환경변수·OS 사용자)으로 조용히 연결해, 어떤 계정으로 run_sql이 돌지
+ * 환경마다 달라진다. 읽기 전용 계정이 확실하도록 시작할 때 실패시킨다.
+ */
+function createReadonlyPool(): Pool {
+    const connectionString = process.env.DATABASE_READONLY_URL;
+
+    if (!connectionString) {
+        throw new Error(
+            'DATABASE_READONLY_URL이 없습니다. run_sql은 읽기 전용 계정(apt_reader)으로만 실행합니다.',
+        );
+    }
+
+    return new Pool({ connectionString });
+}
+
 @Module({
     controllers: [ChatController],
     providers: [
@@ -34,7 +50,7 @@ function createClaudeLlmClient(): ClaudeLlmClient {
         SqlGuard,
         {
             provide: READONLY_POOL,
-            useFactory: () => new Pool({ connectionString: process.env.DATABASE_READONLY_URL }),
+            useFactory: createReadonlyPool,
         },
         {
             provide: TradeQueryRepository,

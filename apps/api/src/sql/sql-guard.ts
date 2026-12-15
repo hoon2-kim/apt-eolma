@@ -34,12 +34,16 @@ const WRITE_STATEMENTS = ['InsertStmt', 'UpdateStmt', 'DeleteStmt', 'MergeStmt']
  * 쓰면 안 되는 함수 이름.
  * - pg_*            : DB 내부 정보·파일 읽기, pg_sleep(오래 붙잡기) 등
  * - set_config, current_setting : 서버 설정 읽기·바꾸기
- * - *_to_xml        : query_to_xml('select * from message') 처럼 "문자열 안의 SQL"을 실행한다.
+ * - *_to_xml, *_to_xmlschema, *_to_xml_and_xmlschema
+ *                   : query_to_xml('select * from message') 처럼 "문자열 안의 SQL"을 실행하거나
+ *                     table_to_xml·database_to_xml처럼 이름으로 받은 테이블을 통째로 읽는다.
+ * - ts_stat, ts_rewrite : 인자로 받은 문자열을 SQL로 실행한다(ts_stat('select ... from pg_roles')).
  *                     문자열 안은 가드가 검사할 수 없어서 함수째로 막는다.
  * - dblink*, lo_*   : 다른 DB 연결, 서버 파일(대용량 객체) 접근
  * 새로 막을 함수가 생기면 여기에 추가하고 sql-guard.spec.ts에 거부 예시를 하나 넣는다.
  */
-const FORBIDDEN_FUNCTION = /^(pg_|set_config$|current_setting$|dblink|lo_)|_to_xml(schema)?$/;
+const FORBIDDEN_FUNCTION =
+    /^(pg_|set_config$|current_setting$|dblink|lo_|ts_stat$|ts_rewrite$)|_to_xml(schema|_and_xmlschema)?$/;
 
 /** 파서가 만든 구조 트리(AST)의 노드 하나. { "노드종류": { 내용 } } 모양이다. */
 type AstNode = Record<string, unknown>;
