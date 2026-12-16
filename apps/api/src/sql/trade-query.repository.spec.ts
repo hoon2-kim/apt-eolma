@@ -87,4 +87,64 @@ describe('TradeQueryRepository 오류 분류', () => {
         expect(queries).not.toContain('rollback');
         expect(release).toHaveBeenCalledWith(true);
     });
+
+    describe('SQL 오류 뒤 연결 처리', () => {
+        /** declare 단계 결과를 정할 수 있고, 보낸 쿼리와 release 인자를 기록하는 가짜 풀 */
+        function recordingPool(onDeclare: () => Promise<unknown>) {
+            const queries: string[] = [];
+            const release = jest.fn();
+            const client = {
+                query: (text: string) => {
+                    queries.push(text);
+
+                    if (text.startsWith('declare')) {
+                        return onDeclare();
+                    }
+
+                    // 컬럼명이 겹치는 결과(별칭 없는 식 두 개)
+                    if (text.startsWith('fetch')) {
+                        return Promise.resolve({
+                            fields: [{ name: 'n' }, { name: 'n' }],
+                            rows: [],
+                        });
+                    }
+
+                    return Promise.resolve({});
+                },
+                release,
+            };
+            const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+
+            return { pool, queries, release };
+        }
+
+        // 연결은 멀쩡하므로 rollback 뒤 풀에 돌려줘 다시 쓴다. 버리면 SQL 오류마다 연결을 새로 맺는다
+        it.each([
+            [
+                '57014 statement_timeout',
+                databaseError('57014', 'canceling statement due to statement timeout'),
+            ],
+            ['42703 없는 컬럼', databaseError('42703', 'column "x" does not exist')],
+            ['결과 변환 오류', new Error('bigint 값이 number 범위를 넘습니다: 9007199254740993')],
+        ])(
+            '%s 이면 rollback을 보내고 연결을 풀에 돌려준다(release(false))',
+            async (_name, error) => {
+                const { pool, queries, release } = recordingPool(() => Promise.reject(error));
+
+                await expect(new TradeQueryRepository(pool).run('select 1')).rejects.toBe(error);
+                expect(queries).toContain('rollback');
+                expect(release).toHaveBeenCalledWith(false);
+            },
+        );
+
+        it('결과 컬럼명이 겹치는 오류이면 rollback을 보내고 연결을 풀에 돌려준다(release(false))', async () => {
+            const { pool, queries, release } = recordingPool(() => Promise.resolve({}));
+
+            await expect(new TradeQueryRepository(pool).run('select 1, 1')).rejects.toThrow(
+                '컬럼명이 겹칩니다',
+            );
+            expect(queries).toContain('rollback');
+            expect(release).toHaveBeenCalledWith(false);
+        });
+    });
 });
