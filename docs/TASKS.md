@@ -83,3 +83,8 @@ SPEC: docs/SPEC.md · 브랜치: feat/text-to-sql-api
   - 메모: 읽기 전용 풀에 `query_timeout` 7초(statement_timeout 5초보다 길게)를 두고, pg의 `Query read timeout`을 연결 장애로 분류했다. 시간 초과 뒤에도 멈춘 쿼리가 연결에 남아 rollback이 그 뒤에서 함께 멈추므로, 연결 장애면 rollback 없이 `release(true)`로 버린다. e2e는 실제 테스트 DB 앞의 프록시가 `declare`부터 전달을 멈추는 방식으로 재현했다(수정 전에는 30초 테스트 시간 초과). 기존 `pg_sleep(6)` e2e는 그대로 statement_timeout SQL 오류다.
 - [x] T16 R7·R11 run_sql 결과 크기 상한 — 행 수(1000)만 제한해 `select repeat('x', 10000000) as s` 같은 SQL이 가드를 통과한다(재현함). 큰 결과는 메모리·입력 토큰 비용을 키우고 Claude 요청 크기 초과로 500이 날 수 있다(추정). SPEC에 상한이 없어 먼저 값을 정해야 한다(예: tool_result JSON 크기 상한을 넘으면 is_error로 「결과가 너무 큽니다. 집계하거나 컬럼을 줄여 주세요」). 끝 조건: 상한 값을 정해 SPEC R7에 적음, 상한을 넘는 결과 → is_error tool_result이고 다음 호출에 그 메시지가 들어가는 단위 테스트 통과, `./check.sh` 통과
   - 메모: 상한은 100KB(사용자 결정, `MAX_RESULT_BYTES`, SPEC R7 반영). `ChatService.runSql`에서 tool_result JSON의 UTF-8 바이트를 재고, 넘으면 실행 오류와 같은 `is_error` 경로로 보낸다(성공한 조회로 치지 않음). 결과를 DB에서 다 받은 뒤 재므로 Node 메모리 사용은 막지 못한다(shortcut 주석). 도구 설명에는 상한을 넣지 않았다(도구 정의가 바뀌면 캐시가 다시 만들어지고, 오류 메시지가 고칠 방법을 알려 준다).
+
+### 최종 검토 반영 3 (T13~T16 검토, 동작 버그·회귀 없음, 모두 P3)
+
+- [ ] T17 SPEC을 실제 판정 기준에 맞추기 — R10은 503 조건을 "연결 거부·연결 시간 초과·연결 끊김, SQLSTATE 08 계열"로만 적어, 코드가 503으로 보는 `57P01`~`57P03`(T9.1)과 연결 뒤 응답 없음(`query_timeout` 7초, T15)이 빠져 있다. R10 검증 칸에도 응답 없는 DB e2e(연결 단계·쿼리 단계)가 없고, R7 검증 칸에는 100KB 상한 단위 테스트가 없다. 끝 조건: SPEC R10 본문·검증 칸, R7 검증 칸이 구현·테스트와 맞음(문서 작업)
+- [ ] T18 R10 SQL 오류 때 연결을 풀에 돌려주는 경로 테스트 — 지금 테스트는 "연결 장애면 rollback 없이 `release(true)`"만 확인한다. SQL 오류(42703·57014·결과 변환)와 컬럼명 중복 오류에서 rollback을 보내고 `release(false)`로 돌려주는지는 확인하지 않아, 모든 오류에 연결을 버리도록 바뀌어도 테스트가 통과한다(그러면 SQL 오류마다 새 연결을 맺는다). 끝 조건: SQL 오류 3종·컬럼명 중복에서 rollback 호출과 `release(false)`를 확인하는 단위 테스트 통과, `./check.sh` 통과
