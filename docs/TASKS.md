@@ -15,6 +15,9 @@ SPEC: docs/SPEC.md · ① 작업 기록: docs/archive/TASKS-1-text-to-sql.md (T1
   - 메모: `Date`는 `toISOString()`의 앞 10글자로 맞춘다. 개발·테스트 DB 시간대가 UTC(`show timezone` = Etc/UTC)라 하루 밀리지 않는다.
 - [x] T36 R15 답변 숫자 뽑기 보정 `answer-numbers.ts` — 검토 지적 두 가지와 주석 정리. 끝 조건: 질문 「최근 3개월 …」 + 답변 「3억 2,000만 원」 → `numbers: [32000]`(질문 숫자는 「억」 앞 숫자만이 아니라 뽑은 값 전체로 비교해 금액이 통째로 빠지지 않음), 「1~6월」·「1~3일」의 범위 앞 숫자도 `N월`·`N일`로 빠짐, `%` 비율이 다르면 `matched: false` 단위 테스트 통과, `answer-numbers.ts`·`pricing.ts` 주석의 요구사항 번호 삭제, `./check.sh` 통과
   - 메모: 검토에서 나온 사소한 두 가지는 고치지 않는다. 「2025-03」 같은 날짜 표기의 03이 뽑히는 것은 T31 결과를 보고 정한다. 같은 컬럼에 JS 정수와 소수가 섞인 float8 결과를 미리 거르는 단계가 틀리게 보는 것은 numeric 결과(문자열)에서는 생기지 않아 드물다.
+- [ ] T37 R14 시간대 없는 timestamp를 문자열로 받기 `db/database.module.ts`·`compare.ts` — pg는 `timestamp`(시간대 없음)를 Node 로컬 시간대(KST)로 읽어, `2026-01-01 00:00:00`이 `2025-12-31T15:00Z`가 되어 채점에서 하루 밀린다. date처럼 문자열 그대로 받는다(앱 전체 적용, API 응답의 timestamp 컬럼도 `2026-01-01 00:00:00` 모양이 된다). 끝 조건: e2e(`select '2026-01-01'::timestamp` → 문자열 `2026-01-01 00:00:00`), 단위(`2026-01-01 00:00:00` ↔ `2026-01-01` → 맞음) 통과, `./check.sh` 통과
+  - 메모: timestamptz는 그대로 Date다. DB 시간대가 UTC라 자정 값은 `toISOString()` 앞 10글자로 맞다.
+- [ ] T38 R15 범위 앞 숫자를 다른 빼는 단위에도 적용 `answer-numbers.ts` — 「1~3개월」·「59~84㎡」·「10~20층」의 앞 숫자가 뽑힌다. 끝 조건: 빼는 단위 전부(개월·개구·월·일·㎡·평·층)의 범위 앞 숫자가 빠지는 단위 테스트 통과, `./check.sh` 통과
 
 ## PR 2: feat/eval-runner — 평가 실행
 - [ ] T23 R13 `ChatService.ask(id, question, now?)` 날짜 주입 — 끝 조건: `now`를 넘기면 LLM에 간 system 날짜 블록이 그 날짜 / 넘기지 않으면 현재 날짜인 단위 테스트 통과, 기존 재생 e2e 그대로 통과, `./check.sh` 통과
