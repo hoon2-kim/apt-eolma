@@ -95,7 +95,7 @@ export class SqlGuard {
     }
 
     /**
-     * SELECT 하나를 검사한다. 서브쿼리, UNION의 양쪽, CTE 정의도 각각 SELECT라 여기로 다시 들어온다.
+     * SELECT 하나를 검사한다. 서브쿼리, UNION의 양쪽(아래에서 직접 넘김), CTE 정의도 각각 SELECT라 여기로 다시 들어온다.
      *
      * visibleCtes = 이 위치에서 보이는 CTE(WITH 임시 이름) 목록.
      * CTE 이름은 정의된 범위 안에서만 CTE를 가리키고, 범위 밖에서 같은 이름을 쓰면 "진짜 테이블"을 가리킨다.
@@ -114,10 +114,19 @@ export class SqlGuard {
             throw new SqlGuardError('FOR UPDATE·FOR SHARE는 쓸 수 없습니다.');
         }
 
-        const { withClause, ...body } = select;
+        const { withClause, larg, rarg, ...body } = select;
         const bodyCtes = this.checkWithClause(withClause as AstNode | undefined, visibleCtes);
 
-        // 본문(SELECT 목록, FROM, WHERE, UNION의 양쪽 등)에서는 이 WITH의 이름이 모두 보인다
+        // UNION·INTERSECT·EXCEPT의 양쪽(larg·rarg)은 파서가 { SelectStmt: … }로 감싸지 않고 SELECT 본문만 준다.
+        // walk에 맡기면 SELECT로 알아보지 못해 INTO·FOR UPDATE 검사와 그쪽 자체 WITH 범위 계산을 건너뛴다.
+        // 예) select * into t from apt_trade union select * from apt_trade  ← 이렇게 해야 왼쪽 INTO가 걸린다
+        for (const side of [larg, rarg]) {
+            if (side) {
+                this.checkSelect(side as AstNode, bodyCtes);
+            }
+        }
+
+        // 본문(SELECT 목록, FROM, WHERE 등)에서는 이 WITH의 이름이 모두 보인다
         this.walk(body, bodyCtes);
     }
 

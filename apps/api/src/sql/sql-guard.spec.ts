@@ -111,4 +111,48 @@ describe('SqlGuard', () => {
     ])('%s 은(는) 거부한다', async (_name, sqlText) => {
         await expect(guard.check(sqlText)).rejects.toThrow(SqlGuardError);
     });
+
+    // UNION·INTERSECT·EXCEPT의 양쪽 SELECT도 단독 SELECT와 같은 검사를 받아야 한다
+    describe('UNION 양쪽 SELECT', () => {
+        it.each([
+            ['왼쪽 SELECT INTO', 'select * into t from apt_trade union select * from apt_trade'],
+            [
+                '오른쪽 SELECT INTO',
+                'select * from apt_trade union (select * into t from apt_trade)',
+            ],
+        ])('%s 은(는) 거부한다', async (_name, sql) => {
+            await expect(guard.check(sql)).rejects.toThrow('SELECT INTO는 쓸 수 없습니다.');
+        });
+
+        it('한쪽에만 건 FOR UPDATE는 거부한다', async () => {
+            const sql = 'select * from apt_trade union (select * from apt_trade for update)';
+
+            await expect(guard.check(sql)).rejects.toThrow(
+                'FOR UPDATE·FOR SHARE는 쓸 수 없습니다.',
+            );
+        });
+
+        it('괄호 친 한쪽의 자체 WITH 이름은 그쪽 안에서 CTE로 본다', async () => {
+            const sql =
+                'select sgg_name from apt_trade union (with c as (select sgg_name from apt_trade) select sgg_name from c)';
+
+            await expect(guard.check(sql)).resolves.toBe(sql);
+        });
+
+        it('한쪽의 자체 WITH 이름은 다른 쪽에서는 진짜 테이블로 본다', async () => {
+            const sql =
+                'select * from c union (with c as (select * from apt_trade) select * from c)';
+
+            await expect(guard.check(sql)).rejects.toThrow(
+                'apt_trade 테이블만 조회할 수 있습니다: c',
+            );
+        });
+
+        it('바깥 WITH 이름은 양쪽에서 모두 CTE로 본다', async () => {
+            const sql =
+                'with c as (select sgg_name from apt_trade) select sgg_name from c union select sgg_name from c';
+
+            await expect(guard.check(sql)).resolves.toBe(sql);
+        });
+    });
 });
