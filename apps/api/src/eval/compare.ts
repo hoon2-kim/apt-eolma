@@ -208,7 +208,9 @@ export function toNumber(value: unknown): number | null {
 }
 
 function normalizeText(value: unknown): string {
-    const text = String(value).trim();
+    // timestamptz(date_trunc 결과 등)는 pg가 JS Date로 준다. String(Date)는 로컬 시각 문장이라 ISO로 바꾼다.
+    // 리포트 JSON을 거치면 같은 값이 ISO 문자열이 되므로, 이렇게 해야 평가와 다시 채점의 판정이 같다.
+    const text = value instanceof Date ? value.toISOString() : String(value).trim();
 
     return DATE_TEXT.test(text) ? text.slice(0, 10) : text;
 }

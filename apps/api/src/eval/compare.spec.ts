@@ -168,6 +168,33 @@ describe('compareResults', () => {
         expect(compareResults(goldResult, actual)).toBe(true);
     });
 
+    describe('시각 값(Date): date_trunc 같은 timestamptz 결과는 pg가 JS Date로 준다', () => {
+        const month = new Date('2026-01-01T00:00:00.000Z');
+
+        it('정답 Date와 생성 날짜 문자열은 같은 날이면 맞다', () => {
+            const goldResult = { columns: ['m'], rows: [{ m: month }] };
+            const actual = { columns: ['m'], rows: [{ m: '2026-01-01' }] };
+
+            expect(compareResults(goldResult, actual)).toBe(true);
+        });
+
+        it('정답 날짜 문자열과 생성 Date도 같은 날이면 맞다', () => {
+            const goldResult = { columns: ['m'], rows: [{ m: '2026-01-01' }] };
+            const actual = { columns: ['m'], rows: [{ m: month }] };
+
+            expect(compareResults(goldResult, actual)).toBe(true);
+        });
+
+        it('Date와 그 ISO 문자열(리포트 JSON을 거친 값)은 판정이 같다', () => {
+            const actual = { columns: ['m'], rows: [{ m: '2026-02-01' }] };
+            const asDate = { columns: ['m'], rows: [{ m: month }] };
+            const asJson = { columns: ['m'], rows: [{ m: month.toISOString() }] };
+
+            expect(compareResults(asDate, actual)).toBe(compareResults(asJson, actual));
+            expect(compareResults(asDate, actual)).toBe(false);
+        });
+    });
+
     it('null은 null과만 맞다', () => {
         const goldResult = { columns: ['v'], rows: [{ v: null }] };
 
