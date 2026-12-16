@@ -25,6 +25,11 @@ export function parseAskBody(body: unknown): AskQuestionDto {
         throw new BadRequestException('question을 입력해 주세요.');
     }
 
+    // PostgreSQL text 컬럼은 NUL(\u0000)을 저장하지 못한다. 여기서 거르지 않으면 LLM을 다 부른 뒤 저장에서 500이 난다
+    if (question.includes('\u0000')) {
+        throw new BadRequestException('question에 쓸 수 없는 문자(NUL)가 있습니다.');
+    }
+
     const trimmed = question.trim();
     const length = [...trimmed].length;
 

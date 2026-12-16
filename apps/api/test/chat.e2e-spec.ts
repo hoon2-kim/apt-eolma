@@ -172,6 +172,26 @@ describe('대화 API', () => {
             expect(await countRows('message')).toBe(before);
         });
 
+        it('question에 NUL 문자가 있으면 LLM을 부르기 전에 400이고 message 행 수는 그대로다', async () => {
+            // PostgreSQL text 컬럼은 NUL(\u0000)을 저장하지 못해, 거르지 않으면 LLM 비용을 쓴 뒤 저장에서 500이 난다
+            const id = await newConversation();
+            llm.script();
+            const before = await countRows('message');
+
+            const res = await request(app.getHttpServer())
+                .post(`/conversations/${id}/messages`)
+                .send({ question: '마포구\u0000 평균가는?' })
+                .expect(400);
+
+            expect(res.body).toEqual({
+                statusCode: 400,
+                message: 'question에 쓸 수 없는 문자(NUL)가 있습니다.',
+                error: 'Bad Request',
+            });
+            expect(llm.requests).toHaveLength(0);
+            expect(await countRows('message')).toBe(before);
+        });
+
         it('500자 정확히는 받아들인다', async () => {
             const id = await newConversation();
             llm.script(toolUse('select 1 as one'), finalAnswer({ answer: '네', chart: null }));
