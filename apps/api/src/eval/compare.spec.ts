@@ -173,6 +173,16 @@ describe('compareResults', () => {
         const actual = { columns: ['m'], rows: [{ m: '2026-01-01 00:00:00' }] };
 
         expect(compareResults(goldResult, actual)).toBe(true);
+        expect(
+            compareResults(goldResult, { columns: ['m'], rows: [{ m: '2026-01-02 00:00:00' }] }),
+        ).toBe(false);
+    });
+
+    it('날짜로 시작하는 일반 문자열은 앞 10글자로 자르지 않는다', () => {
+        const goldResult = { columns: ['range'], rows: [{ range: '2026-01-01 ~ 2026-01-31' }] };
+        const actual = { columns: ['range'], rows: [{ range: '2026-01-01 ~ 2026-03-31' }] };
+
+        expect(compareResults(goldResult, actual)).toBe(false);
     });
 
     describe('시각 값(Date): date_trunc 같은 timestamptz 결과는 pg가 JS Date로 준다', () => {

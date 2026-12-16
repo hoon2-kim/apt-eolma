@@ -70,9 +70,10 @@ const DECIMAL_TEXT = /^-?\d+\.\d+$/;
 
 /**
  * `2026-01-01`, `2026-01-01T00:00:00.000Z`(Date를 JSON으로 바꾼 값), `2026-01-01 00:00:00`(시간대 없는 timestamp).
- * 앞 10글자(YYYY-MM-DD)만 비교한다.
+ * 앞 10글자(YYYY-MM-DD)만 비교한다. 뒤에 시각(hh:)이 올 때만 자른다.
+ * 「2026-01-01 ~ 2026-03-31」 같은 기간 문자열까지 자르면 뒤 날짜가 달라도 맞다고 보게 된다.
  */
-const DATE_TEXT = /^\d{4}-\d{2}-\d{2}([T ]|$)/;
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:|$)/;
 
 export function compareResults(
     gold: QueryResult,
