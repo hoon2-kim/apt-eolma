@@ -1,139 +1,126 @@
-# 아파트 실거래가 질의 챗봇 (apt-eolma) 스펙 — ① 데이터 적재 + text-to-SQL API
+# 아파트 실거래가 질의 챗봇 (apt-eolma) 스펙 — ② 정확도·일관성·비용 평가
 
-작성일: 2026-12-13 · 원문: 사용자 기획 요약 「아파트 실거래가 질의 챗봇」(/spec 입력)
+작성일: 2026-12-16 · 원문: 「② 평가: 정답 질문 20~30개 혹은 실무수준으로 엄밀히 평가한다면 그 이상도 가능, 정확도·일관성·비용을 재고, 결과를 보고 필요하면 RAG를 넣는다.」(/spec 입력)
+① 데이터 적재 + text-to-SQL API의 요구사항(R1~R11)·설계·데이터 구조는 `docs/archive/SPEC-1-text-to-sql.md`가 기준이다. 이 문서는 그 위에 평가를 더한다.
 
 ## 목표
-- 서울 아파트 매매 실거래가(2023-01~)를 자연어로 물으면, LLM이 SQL을 만들어 실행하고 그 결과로 답하는 대화형 API를 제공한다.
-- 학습 목표: function calling(`run_sql` 도구), 대화 컨텍스트 관리, 구조화 출력, (② RAG), (② 정확도 평가).
+- 실제 적재 데이터로 정답 질문 40개를 질문마다 5번씩 실제 Claude에 물어, 정답률(실행 결과 비교)·일관성(반복 흔들림)·도구 호출·답변 숫자 일치(보조 지표)·비용·지연을 숫자로 잰다.
+- 현재 설정(Haiku 5.5·effort medium)의 기준점을 남기고 Haiku low·Sonnet 5.5 medium과 비교한다. 틀린 유형을 분석해 다음 단계(프롬프트 수정·고정 예시·RAG·모델 변경)를 숫자로 정한다.
 
-### 로드맵 (SPEC 하나 = PR 하나)
+### 로드맵
 | 단계 | 내용 | 상태 |
 |---|---|---|
-| ① | 데이터 적재 + text-to-SQL 대화 API (이 문서) | 진행 |
-| ② | 평가를 먼저 만든다(정답 질문 20~30개, 실행 결과 비교, 비용 리포트). 틀린 유형을 분석한 뒤 필요한 만큼만 RAG(질문-SQL 예시·용어, Voyage 임베딩 + pgvector)를 넣고, RAG 켜고 끈 정확도와 Haiku 5.5·Sonnet 5.5를 비교 | 다음 |
-| ③ | Next.js 채팅 화면 + Recharts 차트 + SSE(단계 이벤트). API 요청·응답 타입은 `packages/shared`로 옮겨 api·web이 같이 쓴다 | 그다음 |
+| ① | 데이터 적재 + text-to-SQL 대화 API (`docs/archive/SPEC-1-text-to-sql.md`) | 완료 |
+| ② | 평가 도구 + 기준점 + 모델·effort 비교 + 틀린 유형 분석 (이 문서) | 진행 |
+| ②-2 | 분석 결과에 따라 필요한 만큼 개선(RAG: 질문-SQL 예시·용어, Voyage 임베딩 + pgvector). 이 평가로 켜고 끈 정확도를 비교. 별도 `/spec` | 다음 |
+| ③ | Next.js 채팅 화면 + Recharts 차트 + SSE(단계 이벤트), `packages/shared` 타입 공유 | 그다음 |
 
-### ②로 넘기는 평가 항목 (①을 하며 정함)
-①의 자동 테스트는 "Claude가 이렇게 답하면 코드가 맞게 처리하는가"만 본다(재생 e2e는 녹화를 그대로 튼다). Claude가 매번 잘 답하는지는 ②의 평가에서 실제 적재 데이터로 잰다. ②의 `/spec`에서 아래를 인수 조건으로 옮긴다.
-- 일관성: 같은 질문을 3~5번 반복해 정답률의 흔들림을 본다(①에서 따옴표 붙은 SQL 오류가 한 번 나왔고, 프롬프트 수정은 녹화 한 번으로만 확인했다).
-- 도구 호출: 질문당 LLM 호출 수, SQL 실패 뒤 자기 수정 성공률, 안내 응답(FALLBACK) 비율.
-- 대화 이력: 후속 질문 케이스(앞 조건을 이어받는지, 응답 `sql`이 답변과 같은 대상인지).
-- 답변 충실도: 답변 문장의 숫자가 결과 행과 일치하는지(실행 결과 비교만으로는 못 잡는다).
-- 비용·지연: 질문당 토큰, 캐시 적중(`cache_read_input_tokens`), 응답 시간.
-- 출발점: `apps/api/test/fixtures/claude/`의 실제 녹화(시나리오 1~4, SQL 오류)를 첫 평가 케이스로 쓴다. ①에서 새로 실제 확인한 질문도 여기에 모은다.
+### ①에서 넘어온 항목과 반영 위치
+| ①에서 정한 평가 항목 | 반영 |
+|---|---|
+| 일관성: 같은 질문 3~5번 반복 | R16 반복 5번, R18 흔들림 지표 |
+| 도구 호출: LLM 호출 수, SQL 실패 뒤 자기 수정 성공률, 안내 응답(FALLBACK) 비율 | R16 측정, R18 집계 |
+| 대화 이력: 후속 질문이 앞 조건을 잇는지, 응답 `sql`이 답변과 같은 대상인지 | R12 후속 질문 유형(턴마다 정답 SQL), R14로 채점 |
+| 답변 충실도: 답변 숫자가 결과 행과 맞는지 | R15 답변 숫자 일치(보조 지표. 숫자를 바꿔 쓴 답은 못 잡는 한계를 명시) |
+| 비용·지연: 질문당 토큰, 캐시 적중, 응답 시간 | R17, R18 |
+| 출발점: `test/fixtures/claude/` 녹화 질문 | R12 정답 세트에 시나리오 1~5 질문을 넣는다 |
+| 관찰: 답변 끝에 「실행한 SQL: …」을 붙임, 덜 찬 최근 달을 "일부 기간"이라고만 적음, 시스템 프롬프트 예시 유무 | R20 분석에서 다룬다(고치는 것은 ②-2) |
 
 ## 범위 밖
-- 로그인·사용자 계정(대화 ID만으로 접근)
-- 화면(③), SSE·토큰 단위 스트리밍(③에서 단계 이벤트만)
-- RAG·임베딩·평가 스크립트(②). ①에서 지역 별칭은 시스템 프롬프트에 고정 사전으로 둔다.
-- 서울 밖 지역, 2023년 이전 데이터, 전월세·분양권
-- 실제 Claude API를 부르는 자동 테스트(테스트는 가짜 LLM으로만 돌린다. 비용 0원)
-- 배포
+- RAG·임베딩·시스템 프롬프트 고정 예시 추가·프롬프트 수정(분석 결과를 보고 ②-2에서 정한다. 결과를 보기 전에 설계하지 않는다)
+- LLM 채점(LLM-as-judge). 답변 숫자 일치는 숫자 추출 규칙으로만 보고, 자동으로 정할 수 없는 답할 수 없음 턴은 사람이 판정한다
+- 평가를 CI나 `check.sh`에서 실제 Claude로 돌리는 것(비용이 든다. 자동 테스트는 가짜 LLM만)
+- API 응답 모양 변경(측정값은 평가 명령이 `LlmClient`를 감싸서 모은다)
+- 평가 결과를 보여 주는 화면, 평가 이력 DB 테이블(리포트는 파일로 남긴다)
 
 ## 요구사항
 | ID | 요구사항 | 인수 조건 (통과/실패가 갈리는 문장) | 검증 |
 |---|---|---|---|
-| R1 | 실거래가 적재 | `pnpm --filter api ingest --from 2023-01 --to 2023-02`를 실행하면 서울 25개구 × 각 월을 구·월 단위로 `MolitClient`에서 조회한다. 한 구·월은 `totalCount`를 보고 모든 페이지를 받는다(`numOfRows`는 주입 가능한 페이지 크기, 기본 1000). 다 받은 뒤 그 구·월의 기존 행을 지우고 새 행을 넣는 일을 한 트랜잭션으로 처리한다(교체). 그래서 (a) 같은 명령을 두 번 실행해도 `apt_trade` 행 수가 같고, (b) 단지·면적·층·계약일·금액이 모두 같은 서로 다른 거래도 건수대로 남으며, (c) 이미 넣은 거래가 다음 적재 때 해제(`cdealType`이 `O`)로 오면 빠진다. 해제된 거래는 넣지 않는다. 금액 문자열 `"82,500"`은 정수 `82500`(만원)으로 저장한다(앞뒤 공백이 있어도 같다). 페이지 하나라도 실패하면 그 구·월의 기존 행은 그대로 둔다. 나머지 구·월은 계속 진행한 뒤 실패한 구·월 목록을 출력하고 exit code 1로 끝난다. | 단위(응답→행 변환), e2e(가짜 `MolitClient`, 페이지 크기 10 주입: 3페이지 25건 전부 적재 / 2회 실행 시 행 수 동일 / 같은 값 거래 2건 보존 / 해제 응답으로 재적재하면 그 행 제외 / 2페이지 실패 시 그 구·월 행 그대로 + exit 1) |
-| R2 | 대화 생성 | `POST /conversations` → 201 + `{ id: <uuid> }`. `conversation` 행이 1개 늘어난다. | e2e |
-| R3 | 단순 집계 질문 (시나리오 「작년 마포구 84㎡ 평균 거래가는?」) | `POST /conversations/:id/messages { question }` → 201 + `{ answer, sql, columns, rows, chart, usage }`. LLM이 `run_sql`로 마지막으로 성공한 SQL과 그 결과 행이 응답의 `sql`·`rows`에 들어간다. `message` 테이블에 user 1행, assistant 1행(answer·sql·토큰 사용량 포함)이 저장된다. 결과 행(`rows`)은 저장하지 않는다. | e2e(가짜 LLM이 정해진 SQL로 `run_sql` 호출) |
-| R4 | 후속 질문 컨텍스트 (시나리오 「그럼 성동구는?」) | `LlmClient`에 넘기는 messages는 같은 대화에서 이미 끝난 턴 최대 10개(질문·답변·실행 SQL, 오래된 순)와 현재 질문으로 이뤄진다. 2번째 질문에는 1턴이 들어간다. 11번째 질문에는 1~10턴이 모두 들어가고, 12번째 질문에는 2~11턴이 들어간다(1턴 빠짐). 다른 대화의 메시지는 들어가지 않는다. | 단위(`ChatService`, 가짜 저장소·LLM) |
-| R5 | 지역 별칭·모호한 질문 기본값 (시나리오 「마용성 중에 제일 많이 오른 곳은?」) | 시스템 프롬프트에 별칭 사전(마용성=마포·용산·성동, 강남3구=강남·서초·송파, 노도강=노원·도봉·강북, 국평=전용 84㎡ 전후(84~85㎡ 미만)), 「작년」=오늘 기준 전년도 1~12월 규칙, 상승률 기본값(최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가 비교) 규칙, 「답변에 계산 기준을 적는다」 규칙, 「상승률은 "집값이 가장 오른 곳"이라고 단정하지 않고 "이 기간 거래 사례 기준 ㎡당 평균가 변화"라고 표현한다(거래된 단지 구성이 기간마다 달라지기 때문)」 규칙이 들어간다. 오늘 날짜는 프롬프트 끝(캐시 구간 밖)에 넣는다. | 단위(`buildSystemPrompt`) |
-| R6 | 차트용 데이터 (시나리오 「강남구 월별 거래량 추이 보여줘」) | LLM 최종 출력은 구조화 출력 스키마 `{ answer: string, chart: { type: "line"\|"bar", x: string, y: string } \| null }`를 따른다. `chart.x`와 `chart.y`가 마지막으로 성공한 `run_sql` 결과의 컬럼명이면 응답 `chart`에 그대로 담는다. 컬럼이 없으면 `chart: null`로 바꾼다. | 단위(`ChatService`) |
-| R7 | SQL 안전장치 | `SqlGuard`는 `SELECT`/`WITH`로 시작하는 단일 문만 통과시킨다. `INSERT`·`UPDATE`·`DELETE`·`DROP`·`ALTER`·`CREATE`·`GRANT`·`COPY`, 세미콜론으로 이은 다중 문, `pg_`·`information_schema` 참조, `apt_trade` 밖의 테이블은 거부한다. 결과 행 수 제한은 SQL 문자열을 고치지 않는다. `TradeQueryRepository`가 트랜잭션 안에서 `DECLARE c CURSOR FOR <sql>`로 열고 `FETCH 1000`만 읽는다. 그래서 서브쿼리·CTE 안에만 `LIMIT`이 있어도 최상위 결과는 최대 1000행이고, 원래 `ORDER BY` 순서도 유지된다. 결과를 LLM에 넘기는 `tool_result` JSON이 100KB(UTF-8 바이트)를 넘으면 결과 대신 「결과가 너무 큽니다」 오류를 `is_error`로 돌려주고, 그 조회는 성공한 조회로 치지 않는다. DB 차원에서도 `run_sql`은 읽기 전용 역할(`apt_reader`, `apt_trade` SELECT 권한만, `statement_timeout` 5초)로만 실행한다. 그 역할로 `INSERT`를 시도하면 권한 오류가 나고 행 수는 그대로다. | 단위(`SqlGuard`, `ChatService`: 결과 JSON 100KB 초과 → `is_error`·성공한 조회로 치지 않음 / 한글은 UTF-8 바이트로 잼), e2e(`TradeQueryRepository`: 1,500행이 나오는 SQL·서브쿼리에만 `LIMIT 1`이 있는 SQL·CTE 안에만 `LIMIT`이 있는 SQL → 각각 1000행 / `ORDER BY` 순서 유지 / 읽기 전용 역할) |
-| R8 | SQL 실패 시 LLM 자기 수정과 한도 | 요청에 `disable_parallel_tool_use: true`를 넣어 응답 하나에 도구 호출은 최대 1개다. `run_sql`은 질문 하나에 최대 3번 실행한다. 실패(가드 거부·DB 오류)하면 오류 메시지를 `is_error: true` tool_result로 돌려주어 다시 시도하게 한다. 세 번째 실행 결과를 받은 뒤 최종 답변을 만드는 LLM 호출 1번은 허용한다(질문 하나에 LLM 호출 최대 4번). 다음 경우에는 201 + `answer: "질문에 답하지 못했습니다. 지역·기간·면적을 넣어 다시 질문해 주세요."`, `sql: null`, `rows: []`, `chart: null`을 돌려준다. ① 4번째 LLM 호출이 또 도구를 요청한다. ② 성공한 `run_sql` 없이 최종 답변을 낸다(조회 없이 만든 숫자 차단. 인사말에도 이 안내문이 나간다). ③ 최종 응답의 `stop_reason`이 `end_turn`이 아니다(`refusal`·`max_tokens`·`model_context_window_exceeded` 등. 잘린 JSON은 파싱하지 않는다). ④ 최종 출력이 JSON으로 읽히지 않거나 스키마 모양(`answer` 문자열, `chart` 객체 또는 null)과 다르다(구조화 출력이 스키마를 보장하지만 방어로 둔다). 이 경우에도 user·assistant 메시지는 저장한다. | 단위(`ChatService`: 3번 실패 후 4번째 호출이 도구 요청 / 3번째 성공 후 최종 답변 / 도구 없이 바로 답변 / refusal / `max_tokens`·`model_context_window_exceeded`로 잘린 최종 JSON / `answer`가 문자열이 아닌 최종 출력 → 예외 없이 안내 응답 + 메시지 저장) |
-| R9 | 입력 검증 | `question`이 없거나 공백뿐이거나 500자를 넘으면 400이고(길이는 앞뒤 공백을 지운 뒤 글자 수, 즉 코드 포인트 수로 센다. 이모지도 1자), NUL 문자(`\u0000`)가 있어도 LLM을 부르기 전에 400이고 `message` 행 수는 그대로다. `:id`가 UUID 형식이 아니면 400, 없는 대화면 404이고 `message` 행 수는 그대로다. 오류 본문은 NestJS 기본 형식 `{ statusCode, message, error }`를 쓴다. | e2e |
-| R10 | LLM API·조회 DB 장애 | `LlmClient`가 일시 장애 API 오류(연결 실패·5xx·429 재시도 소진)를 던지면 503 + `{ statusCode: 503, message: "LLM 서비스를 사용할 수 없습니다" }`. 400·401·403·404(키·모델 이름·요청 모양 문제)는 기다려도 낫지 않으므로 500이다. `run_sql` 실행 중 읽기 전용 DB에 닿지 못하면 그 오류를 LLM에 돌려주지 않고 바로 503 + `{ statusCode: 503, message: "데이터베이스를 사용할 수 없습니다" }`. 닿지 못한 경우: 연결 거부·연결 시간 초과(3초), 연결 뒤 쿼리 응답 없음(클라이언트 `query_timeout` 7초, `statement_timeout` 5초보다 길게), 연결 끊김(소켓 오류·pg의 연결 종료), SQLSTATE 08 계열과 `57P01`~`57P03`(관리자 종료·장애 종료·서버 시작 중). SQL 자체의 오류(문법·권한·`statement_timeout`(57014))와 결과 변환 오류(number 범위를 넘는 bigint 등)는 지금처럼 `is_error` tool_result로 돌려준다(R8). 두 경우 모두 이 질문의 user 메시지도 저장하지 않는다(`message` 행 수 그대로). | 단위(`ChatService`: 일시 장애 4종 → 503 / 400·401·403·404 → 그대로 던짐(500), `TradeQueryRepository` 오류 분류: 연결 장애 7종 / SQL·변환 오류 3종, 연결 장애면 rollback 없이 연결을 버림), e2e(LLM 장애: 가짜 LLM이 예외를 던짐(첫 호출 연결 실패·도구 실행 뒤 두 번째 호출 5xx·429) → 503·행 수 그대로 / 조회 DB 장애: 읽기 전용 풀이 닫힌 포트를 가리킴·연결만 받고 응답하지 않는 서버·연결·인증 뒤 SQL 실행부터 멈추는 프록시 → 각각 503·행 수 그대로·LLM 호출 1번 / bigint 범위 초과는 변환 오류이고 다음 조회 정상) |
-| R11 | 토큰·비용 기록과 프롬프트 캐싱 | 한 질문에서 LLM 호출이 여러 번이면 `input_tokens`·`output_tokens`·`cache_read_input_tokens`·`cache_creation_input_tokens`를 모두 더한다. 합계를 assistant 메시지 행과 응답 `usage`에 담는다. `ClaudeLlmClient` 요청은 도구 정의와 시스템 프롬프트의 고정 부분 끝에 `cache_control: { type: "ephemeral" }`을 단다. | 단위(사용량 합산, 요청 본문 조립) |
+| R12 | 정답 세트 | `apps/api/eval/cases.json`은 `{ today: "2026-12-15", cases: [...] }`이다. 케이스는 40개이고 각각 `id`(겹치지 않음), `type`(아래 7유형 중 하나), `turns`(1개 이상, 각 `{ question, goldSql?, ordered? }`)를 가진다. 유형별 케이스 수는 단순 집계 6·별칭·용어 6·기간 해석 6·추이 6·순위·비교 6·후속 질문 5(턴 2개 이상)·답할 수 없음 5다. 답할 수 없음 유형의 턴에는 `goldSql`이 없고, 나머지 유형의 모든 턴에는 있다. 모든 `goldSql`은 `SqlGuard`를 통과하고, 평균·비율을 반올림하지 않는다(`round(`·`trunc(`가 있으면 오류). R14가 정수 정답은 정확히 비교하므로, 정답을 반올림해 정수로 만들면 반올림하지 않은 생성 결과가 틀린 것으로 잡히기 때문이다. `pnpm --filter api eval --check-gold`는 개발 DB의 읽기 전용 풀로 모든 `goldSql`을 실행해, 오류가 나거나 결과가 0행인 케이스 id를 출력하고 exit 1, 없으면 exit 0이다. 정답 세트는 Claude가 초안을 쓰고 사용자가 검토·승인한 뒤에 기준점을 돌린다. | 단위(형식·유형별 개수·`goldSql` 가드 통과·`round(` 든 `goldSql` → 오류), e2e(`--check-gold`: 테스트 DB에서 0행이 나오는 케이스 → 그 id 출력·exit 1 / 모두 결과 있음 → exit 0) |
+| R13 | 평가 날짜 고정 | `ChatService.ask(id, question, now?)`는 `now`를 받으면 시스템 프롬프트 날짜 블록을 그 날짜(KST)로 만든다. 없으면 지금처럼 현재 시각이다. API(`ChatController`)는 `now`를 넘기지 않는다. 평가 명령은 `cases.json`의 `today`를 넘긴다. | 단위(`ChatService`: `now`를 넘기면 LLM에 간 system 날짜 블록이 `오늘은 2026-12-15(한국 시간)입니다.` / 넘기지 않으면 현재 날짜) |
+| R14 | 턴 채점 | `compareResults(gold, actual, { ordered })`는 정답 SQL 결과와 생성 결과(응답 `columns`·`rows`)가 맞으면 true다. 컬럼 이름은 보지 않는다. 정답의 컬럼마다 생성 결과의 서로 다른 컬럼 하나가 대응되어, 대응된 값으로 만든 행들이 정답 행들과 같으면 맞다(생성 결과에 남는 컬럼은 허용). 행 수가 다르면 틀리다. 값 비교 방식은 정답 값의 모양으로 정한다. 정답이 정수(JS 정수, 또는 소수점 없는 숫자 문자열. 건수·합계·연도·순위)면 생성 값이 정확히 같아야 한다(1000건과 1004건, 2025와 2026은 다르다). 정답이 소수(pg의 `avg`·나눗셈 결과는 소수점 있는 문자열로 온다. 평균가·비율)면 상대 오차 0.5% 안이면 같다(둘 다 0이면 같다). 문자열은 앞뒤 공백을 지우고 비교한다. 날짜·시각 문자열(`2026-01-01`, `2026-01-01T00:00:00.000Z`)은 `YYYY-MM-DD`로 맞춘 뒤 비교한다. `ordered`가 true면 행 순서까지 같아야 하고, 아니면 순서를 보지 않는다(중복 행은 개수까지 같아야 한다). `gradeTurn`은 턴 하나의 상태를 정한다. 답할 수 있는 턴: 안내 응답(`sql: null`)이면 `wrong`, 아니면 `compareResults` 결과로 `correct`·`wrong`. 답할 수 없음 턴: 고정 안내 응답(`sql: null`, `FALLBACK_ANSWER`)이면 `correct`, 그 밖은 결과나 답변 숫자와 관계없이 `review`(사람이 판정한다, R20). 빈 결과에 숫자 없는 답이라도 「반드시 오릅니다」처럼 틀린 단정일 수 있어, 거절이 적절한지는 숫자나 정규식으로 정하지 않는다. 평가 명령이 붙이는 `error`(`ask` 예외)·`skipped`(앞 턴 오류로 묻지 않음)까지 턴 상태는 다섯 가지다. | 단위(`compareResults`: 컬럼명·순서 다름 → 맞음 / 여분 컬럼 → 맞음 / 컬럼 부족 → 틀림 / 행 수 다름 → 틀림 / 정수 정답 2025↔2026·1000↔1004 → 틀림 / 소수 정답 0.4% → 맞음·0.6% → 틀림 / 소수 정답 `"152345.6700"`↔반올림한 152346 → 맞음 / 날짜·시각 문자열 → 맞음 / `ordered` 순서 다름 → 틀림, 비순서 → 맞음 / 중복 행 개수 다름 → 틀림. `gradeTurn`: 답할 수 있는 턴의 안내 응답 → `wrong` / 답할 수 없음: 안내 응답 → `correct`, 0행 + 「반드시 상승합니다」(숫자 없음) → `review`, `[{ count: 0 }]` + 「데이터가 없습니다」 → `review`, 값이 있는 행 → `review`) |
+| R15 | 답변 숫자 일치(보조 지표) | `matchAnswerNumbers(answer, question, rows)`는 답변 문장의 숫자를 뽑아 `rows`의 숫자 값과 대조하고 `{ numbers, unmatched, matched }`를 돌려준다. 뽑는 형식: `15억 2,300만 원`·`8.5억`·`2,300만원`(만원 단위로 바꿈), `5.2%`, `123건`·`1,234` 같은 일반 숫자. 빼는 숫자: 질문에 있는 숫자, 연도(`2025년`, 2000~2099의 네 자리), `N월`·`N일`, `N㎡`·`N평`·`N층`·`N개월`·`N개구`. 숫자 x는 `rows`의 어떤 값 v에 대해 \|x − v\| ≤ max(v의 0.5%, 답변에 쓴 마지막 자릿수 단위의 절반)이면 맞는다(예: `15억`은 1억 단위라 v=152345만 원과 맞음, `15.2억`도 맞음). `%`는 v와 v×100 둘 다 대조한다. `matched`는 뽑은 숫자가 모두 맞으면 true, 하나라도 안 맞으면 false, 뽑은 숫자가 없으면 null(해당 없음)이다. 안내 응답은 채점하지 않는다(null). 한계: 숫자가 `rows` 어딘가에 있으면 맞으므로, 두 지역 값을 서로 바꿔 쓴 답변과 숫자 없는 답변은 잡지 못한다. 그래서 정답률(R14)의 보조 지표로만 쓰고 정규식을 더 복잡하게 만들지 않는다. | 단위(위 형식마다 뽑기·변환 / 빼는 숫자 / 반올림 경계: `15억` ↔ 152345 맞음, `16억` ↔ 152345 틀림 / `%`와 비율 0.052 / rows에 없는 숫자 → `unmatched`에 들어가고 `matched: false` / 숫자 없는 답 → `matched: null`) |
+| R16 | 평가 실행과 측정 | `pnpm --filter api eval [--model claude-haiku-5-5] [--effort medium] [--repeat 5] [--cases <id 앞부분>] [--concurrency 4] [--max-cost 5] [--label <이름>]`은 고른 케이스마다 `--repeat`번, 반복마다 새 대화를 만들어 턴을 차례로 묻는다(`ChatService.ask`, `now`는 `cases.json`의 `today`). 동시에 최대 `--concurrency`개 반복을 진행한다. 반복마다 `MeteredLlmClient`와 `ChatService`를 새로 만들어, 동시에 돌아도 측정값이 다른 반복과 섞이지 않게 한다. 턴마다 LLM 호출 수, `run_sql` 실패 수(다음 요청에 들어간 `is_error: true` tool_result 수), 응답 시간(ms), 사용량(R11 합계)을 남긴다. 정답 SQL은 실행 시작 때 케이스마다 한 번 읽기 전용 풀로 실행하고, R14·R15로 채점한다. `ask`가 예외를 던지면(503 등) 그 턴은 `error`(메시지 포함)이고, 그 반복의 남은 턴은 묻지 않고 `skipped`로 기록한다(예정 턴 수를 리포트에서 셀 수 있게). 다른 반복은 계속한다. 데이터 지문(`apt_trade` 행 수·최대 `deal_date`·내용 해시)을 시작과 끝에 읽어, 다르면 리포트에 `dataChanged: true`를 쓰고 exit 1이다. 내용 해시는 id를 뺀 모든 컬럼을 정렬해 이은 문자열의 md5다(다시 적재하면 id가 바뀌므로 id는 뺀다. 금액만 정정돼도 해시가 바뀐다). 끝나면 `apps/api/eval/reports/<YYYY-MM-DD>-<model>-<effort>[-<label>].json`에 다시 채점하는 데 필요한 것을 모두 쓴다: 실행 설정, 데이터 지문, 실행 당시 케이스 스냅샷(질문·`goldSql`·`ordered`)과 정답 결과(`columns`·`rows`), 턴별 기록(상태, 응답 `answer`·`sql`·`columns`·`rows`, 답변 숫자 일치, 호출 수, 실패 수, 사용량, 비용, 응답 시간, 오류). 대화와 메시지는 개발 DB에 그대로 저장된다(API와 같은 흐름). | e2e(테스트 DB, 순서대로 응답하는 가짜 LLM, `--concurrency 1`: 케이스 2개 × 반복 2 → 턴 기록 4개, 정답 SQL과 같은 SQL을 낸 턴은 `correct`·다른 SQL은 `wrong` / SQL 오류 뒤 고친 턴은 호출 수 3·실패 수 1 / 후속 질문 케이스는 두 번째 턴 messages에 첫 턴 이력이 들어감 / 첫 턴에서 가짜 LLM이 예외 → 첫 턴 `error`·두 번째 턴 `skipped`이고 다른 반복은 기록됨 / 시스템 날짜 블록이 `today` / 리포트에 케이스 스냅샷·정답 결과·생성 `rows`가 있음. 질문을 보고 응답을 고르는 가짜 LLM, `--concurrency 4`: 호출 수·사용량이 서로 다른 케이스 4개 → 턴마다 자기 케이스의 호출 수·사용량. 평가 도중 `apt_trade` 금액 한 행을 바꿈 → `dataChanged: true`·exit 1) |
+| R17 | 비용 계산과 한도 | `apps/api/src/eval/pricing.ts`에 모델별 백만 토큰당 단가(입력·출력·캐시 읽기·캐시 쓰기 5분)를 둔다(값은 작성 시점 공식 가격표, 출처 날짜를 주석에). 턴 비용 = Σ(토큰 × 단가). 단가가 없는 모델이면 LLM을 부르기 전에 오류를 출력하고 exit 1이다. 턴이 끝날 때마다 누적 비용을 더하고, 누적이 `--max-cost`(기본 5달러) 이상이 되면 새 반복을 시작하지 않는다. 이미 시작한 반복은 끝까지 묻고 기록한다. 그때 리포트에 `stoppedEarly: true`와 그때까지의 기록을 쓰고 exit 1이다. 끝까지 돌면 `stoppedEarly: false`, exit 0이다. | 단위(토큰 4종 → 비용, 단가 없는 모델 → 오류), e2e(가짜 LLM 사용량을 크게, 케이스 1개·반복 5·`--max-cost 0.01`: `--concurrency 1` → 반복 기록 1개 / `--concurrency 2` → 처음 함께 시작한 반복 2개만 기록되고 세 번째는 시작하지 않음 / 둘 다 `stoppedEarly: true`·exit 1. 단가 없는 모델 → LLM 호출 0번·exit 1) |
+| R18 | 리포트 집계와 다시 채점 | 평가가 끝나면 같은 이름의 `.md` 요약을 함께 쓴다. `summarize(record)`가 만드는 지표: 상태별 턴 수(`correct`·`wrong`·`review`·`error`·`skipped`). 정답률 = `correct` / (`correct` + `wrong`) 전체·유형별(`review`·`error`·`skipped`는 분모에 넣지 않고 수를 따로 적는다. 실행되지 않은 턴을 모델의 오답으로 섞지 않으려고). 반복 회차별 정답률의 평균·표준편차. 채점 단위(케이스의 턴)마다 "k/m 정답(예정 n)"(m = 그 단위의 `correct` + `wrong`, n = 반복 수). m = n일 때만 안정(k = n)·흔들림(0 < k < n)·전부 오답(k = 0)으로 나누고, m < n이면 불완전으로 따로 센다(사유별 수와 함께). 질문당 LLM 호출 수 평균·최대. 자기 수정률(`run_sql` 실패가 1번 이상인 턴 중 성공한 조회로 끝난 턴의 비율). 안내 응답 비율. 답변 숫자 일치율(`matched`가 null이 아닌 턴 중 true 비율, 해당 없음 수를 함께). 질문당 평균 토큰 4종. 캐시 적중률(캐시 읽기 / (입력 + 캐시 읽기 + 캐시 쓰기)). 질문당 평균 비용·총비용. 응답 시간 p50·p95. 요약 md에는 이 표와 함께 오답·흔들림 턴 목록(질문, 생성 SQL, 정답 SQL), `review` 턴 목록(질문, 답변, 결과), 숫자 불일치 목록(`unmatched`)을 넣는다. `pnpm --filter api eval:report <json> [--cases <cases.json>]`은 리포트에 저장된 생성 결과를 지금의 채점 규칙(R14·R15)으로 다시 채점해 JSON의 상태·지표와 md를 다시 쓴다. LLM은 부르지 않는다. `--cases`를 주면 리포트에 있는 케이스 id마다 새 정의와 스냅샷을 비교해 이렇게 처리한다. `goldSql`이 바뀐 턴은 읽기 전용 풀로 다시 실행해 정답 결과를 바꾼다(지금 DB의 데이터 지문이 리포트와 같아야 한다). `ordered`·`type`만 바뀐 턴·케이스는 다시 조회하지 않고 스냅샷의 채점 설정만 바꾼다. 질문 문장·턴 수·턴 순서, 또는 `today`가 바뀌었으면 저장된 응답이 그 질문에 대한 것이 아니므로 다시 쓸 수 없다. 이 경우 해당 케이스 id를 출력한다. 리포트에 없는 새 케이스는 무시하고, 리포트에만 있는 케이스는 그대로 둔다. 지문이 다르거나 다시 쓸 수 없는 케이스가 하나라도 있으면 아무것도 바꾸지 않고 exit 1이다(새로 평가를 돌려야 한다). | 단위(`summarize`: 고정 기록으로 각 지표 값 / `review`·`error`·`skipped`가 정답률 분모에서 빠짐 / 첫 턴 오류 1번 + 나머지 4번 정답인 후속 턴 → "4/4(예정 5)"·불완전 / 반복 0번 성공 케이스 / 숫자 없는 턴은 일치율 분모에서 빠짐), e2e(R16 실행 뒤 같은 이름 md가 생기고 정답률 줄이 있음 / 저장된 정답 결과를 바꾼 JSON을 `eval:report` → 상태가 바뀌고 LLM 호출 0번 / `--cases`로 `goldSql`을 고침 → 그 케이스 정답 결과·상태가 바뀜 / `ordered`만 false → true로 고침 → 다시 조회 없이 순서가 다른 응답이 `wrong`으로 바뀜 / 질문 문장이나 `today`를 바꿈 → 그 id 출력·JSON 그대로·exit 1 / 지문이 다른 DB에서 `--cases` → JSON 그대로·exit 1) |
+| R19 | 기준점과 비교 실행 | 사용자가 승인한 정답 세트로 실제 Claude에 세 설정을 각각 40개 × 5번 돌려 리포트를 커밋한다: ① `claude-haiku-5-5`·`medium`(기준점) ② `claude-haiku-5-5`·`low` ③ `claude-sonnet-5-5`·`medium`. 세 리포트 모두 `stoppedEarly: false`·`dataChanged: false`이고 데이터 지문(내용 해시 포함)이 같다. 세 설정을 돌리고 분석을 마칠 때까지(R19~R20) 개발 DB에 적재하지 않는다. `error`·`skipped` 턴이 전체의 5%를 넘으면 그 설정은 다시 돌린다. | 수동(리포트 3개의 설정·지문·`stoppedEarly`·`dataChanged` 확인) |
+| R20 | 틀린 유형 분석 | `docs/eval-analysis.md`에 다음을 쓴다. 세 설정 비교표(정답률·표준편차·답변 숫자 일치율·질문당 비용·p50 지연). 세 설정의 `review` 턴을 사람이 판정한 결과(턴마다 맞음·틀림과 이유)와, 그 판정을 넣은 정답률을 함께 적는다. 기준점의 오답·흔들림·`review`에서 틀림으로 판정한 턴을 모두 원인별로 분류한 표(기간 해석·별칭·면적 조건·집계 방식·후속 질문 조건 이어받기·답할 수 없음 처리·채점 오판(정답 세트나 비교 규칙 문제)·안내 응답). 채점 오판이 있으면 정답 세트나 R14 규칙을 고치고(테스트 먼저), 기준점뿐 아니라 세 리포트 모두 `eval:report`로 같은 기준으로 다시 채점한 뒤 표를 쓴다(Claude를 다시 부르지 않는다). ①에서 넘긴 관찰 3가지(「실행한 SQL」 덧붙임 빈도, 덜 찬 최근 달 설명, 예시 유무의 필요성)에 대한 판단. 마지막으로 다음 단계 권장안 하나와 그 근거 숫자(예: 「별칭·용어 유형 오답 n건이 전체 오답의 x% → 용어 RAG」, 「정답률 차이 2%p 안이고 비용 3배 → 모델 유지」). | 문서(review가 표의 숫자를 리포트 JSON과 대조, 세 리포트가 같은 채점 규칙으로 다시 채점됐는지 확인) |
 
 ## 설계
-기본 3계층이다. 외부 API(Claude·국토부)는 저장 계층의 어댑터로 둔다. 별도 계층이 아니고, 테스트에서 가짜로 바꿔 끼우려고 인터페이스만 둔 것이다.
+기본 3계층을 그대로 쓴다. 평가 명령은 `ingest.command.ts`처럼 Nest 앱을 띄우지 않고 `ChatService`를 직접 조립한다(tsx는 데코레이터 메타데이터를 만들지 않는다. `record-claude.ts`와 같은 이유).
 
 | 계층 | 책임 | 이 프로젝트의 위치 | 테스트 방법 |
 |---|---|---|---|
-| 입출력 | 요청 검증(DTO, `ParseUUIDPipe`), 상태 코드 변환(LLM 오류→503). 규칙은 두지 않음 | `apps/api/src/chat/chat.controller.ts` (`ChatController`), `chat.dto.ts` | e2e |
-| 규칙 | 대화 이력 조립(이미 끝난 턴 최대 10개, R4), 시스템 프롬프트, `run_sql` 도구 루프(한도는 R8), 구조화 출력 검증·chart 보정, 사용량 합산, SQL 검증 | `apps/api/src/chat/chat.service.ts` (`ChatService`), `chat/prompt.ts` (`buildSystemPrompt`), `sql/sql-guard.ts` (`SqlGuard`), `ingest/ingest.service.ts` (`IngestService`: 응답→행 변환, 전체 페이지 수집 후 구·월 교체) | 단위(저장 계층·LLM은 가짜) |
-| 저장 | DB 읽기·쓰기, 외부 API 호출만 | `conversation/conversation.repository.ts`, `sql/trade-query.repository.ts`(읽기 전용 풀), `ingest/trade.repository.ts`, `llm/llm.client.ts` (`LlmClient` 인터페이스 + `ClaudeLlmClient`), `ingest/molit.client.ts` (`MolitClient`) | e2e에 포함 |
+| 입출력 | 인자 해석, 케이스 고르기, 동시 실행 풀, 리포트 파일 읽기·쓰기, exit code | `apps/api/src/eval/eval.command.ts` (`runEval(args, deps)`: `runIngest`처럼 의존성을 받아 exit code를 돌려줌), `eval-report.command.ts` | e2e(가짜 LLM, 테스트 DB) |
+| 규칙 | 결과 비교·턴 상태, 숫자 추출·대조, 비용 계산, 지표 집계, 정답 세트 형식 검사 | `src/eval/compare.ts` (`compareResults`, `gradeTurn`), `answer-numbers.ts` (`matchAnswerNumbers`), `pricing.ts` (`costOf`), `summary.ts` (`summarize`, `toMarkdown`), `cases.ts` (`parseCases`) | 단위 |
+| 저장 | 정답 SQL 실행(읽기 전용 풀), 데이터 지문(앱 DB), 대화 저장, LLM 호출 | 기존 `TradeQueryRepository`, `ConversationRepository`, `ClaudeLlmClient`를 그대로 쓴다. 측정은 `LlmClient`를 감싼 `MeteredLlmClient`(평가 명령 안)가 호출마다 보낸 messages·응답·시간을 남긴다 | e2e에 포함 |
 
-- 읽기 쉬움의 기준: `ChatService.ask()` 하나만 읽어도 이력 조회 → LLM 호출 → SQL 실행 → 결과 전달 → 답변 저장의 흐름이 보여야 한다. 프롬프트, SQL 검사, 외부 통신처럼 긴 부분만 분리한다. 범용 에이전트 프레임워크, 상속 구조, 여러 공급자 공통 추상화는 두지 않는다.
-- 개발용 샘플 데이터: `apps/api/src/db/seed.sql`(마포·용산·성동·강남 4개구 × 2024-12~2026-11, 수백 행, **가짜 값**). e2e와 실제 Claude 수동 확인에 쓴다. 실제 데이터는 T5 적재 이후 사용한다.
+- 바뀌는 기존 코드는 `ChatService.ask`의 `now` 인자 하나다(R13). API 응답·DB 스키마는 그대로다.
+- SQL 실패 수는 `MeteredLlmClient`가 다음 요청 messages 끝의 `tool_result` 중 `is_error: true`를 세어 얻는다. 가드 거부·DB 오류·100KB 초과가 모두 이 경로라 `ChatService`를 고치지 않아도 된다.
+- 정답 SQL도 `TradeQueryRepository.run()`으로 돌린다. 생성 SQL과 같은 1000행 상한·타입 변환(int8 → number, date → 문자열)을 거쳐야 비교가 공정하다.
+- 측정값이 섞이지 않는 것은 구조로 보장한다. 반복마다 `MeteredLlmClient`와 `ChatService`를 새로 만들고, 기록은 그 반복의 객체에만 쌓는다(공유 카운터가 없다).
+- 가짜 LLM(`ScriptedLlmClient`)은 정해 둔 순서로 응답하므로 그것을 쓰는 e2e는 `--concurrency 1`로 돈다. 동시 실행 e2e는 마지막 user 메시지(질문)를 보고 응답을 고르는 작은 가짜를 `eval.e2e-spec.ts` 안에 둔다.
+- 데이터 지문은 앱 DB 연결(`DATABASE_URL`)로 읽는다. 내용 해시는 14만 행 전체를 읽어 읽기 전용 풀의 `statement_timeout` 5초에 걸릴 수 있고, 평가 명령이 직접 쓰는 SQL이라 `SqlGuard`를 거칠 이유가 없다.
+- 다시 채점(`eval:report`)은 리포트 JSON만 입력으로 쓴다. 지금의 `cases.json`을 다시 읽지 않으므로, 케이스를 고쳐도 지난 리포트 내용이 몰래 바뀌지 않는다. 바꾸려면 `--cases`로 명시한다.
 
-### 폴더 구조
+### 폴더 구조 (더해지는 것)
 ```
-apt-eolma/
-├─ package.json · pnpm-workspace.yaml   # pnpm workspace (apps/*)
-├─ docker-compose.yml                   # postgres:16 (+ pgvector 이미지, ②에서 사용)
-├─ docker/init-test-db.sql              # 같은 컨테이너에 테스트 DB(apt_eolma_test) 생성
-├─ check.sh · check-file.sh
-├─ docs/SPEC.md · docs/TASKS.md
-└─ apps/
-   ├─ api/                              # NestJS (①②)
-   │  ├─ .env.example                   # 복사해 .env로(gitignore됨)
-   │  ├─ src/
-   │  │  ├─ main.ts · app.module.ts     # app.module이 전역 예외 필터를 등록
-   │  │  ├─ common/       app-exception.filter.ts(도메인 예외 → HTTP 상태 코드)
-   │  │  ├─ db/           database.module.ts · schema.ts(Kysely 타입) · migrate.ts · migrations/ · seed.sql · seed.ts
-   │  │  ├─ chat/         chat.controller.ts · chat.service.ts · chat.module.ts · chat.dto.ts · chat.errors.ts · prompt.ts · answer.schema.ts
-   │  │  ├─ conversation/ conversation.repository.ts
-   │  │  ├─ sql/          sql-guard.ts · trade-query.repository.ts
-   │  │  ├─ llm/          llm.client.ts
-   │  │  └─ ingest/       molit.client.ts · ingest.service.ts · trade.repository.ts · ingest.command.ts
-   │  └─ test/            *.e2e-spec.ts · record-claude.ts(실제 Claude 녹화 명령)
-   │     ├─ fakes/        scripted-llm.client.ts(ScriptedLlmClient: 정해 둔 응답·녹화 재생)
-   │     └─ fixtures/     claude/(실제 Claude 요청·응답 녹화) · molit/(국토부 응답 녹화)
-   └─ web/                              # Next.js (③에서 생성)
+apps/api/
+├─ .prettierignore               # eval/reports/ 추가(수백 KB JSON을 포맷 검사에서 뺀다)
+├─ eval/
+│  ├─ cases.json                 # 정답 세트(R12)
+│  └─ reports/                   # <날짜>-<모델>-<effort>[-<label>].json · .md (커밋함)
+├─ src/eval/                     # eval.command.ts · eval-report.command.ts · compare.ts · answer-numbers.ts · pricing.ts · summary.ts · cases.ts (+ *.spec.ts)
+└─ test/eval.e2e-spec.ts · test/fixtures/eval/cases.json(e2e용 작은 정답 세트, 테스트 DB 샘플 데이터 기준)
+docs/eval-analysis.md            # R20
+docs/archive/                    # ①의 SPEC·TASKS
 ```
 
 ### 데이터 구조
-- `apt_trade`(id, sgg_code, sgg_name, umd_name 법정동, apt_name, exclusive_area numeric ㎡, floor, deal_amount int 만원, deal_date date, build_year). 원천에 거래 식별자가 있는지 확인되지 않아 유일 키는 두지 않는다. 대신 구·월 단위로 교체한다(R1). 인덱스는 (sgg_code, deal_date)와 (sgg_name, deal_date)에 둔다.
-- `conversation`(id uuid, created_at)
-- `message`(id, conversation_id → conversation, role `user`\|`assistant`, content text, sql text null, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, created_at)
+- 정답 세트: `{ today, cases: [{ id, type, turns: [{ question, goldSql?, ordered? }] }] }`. 유형 7개: `simple`(단순 집계), `alias`(별칭·용어: 마용성·강남3구·노도강·국평), `period`(기간 해석: 작년·올해·최근 N개월·상반기), `trend`(월별 추이·차트), `rank`(순위·비교·상승률), `follow-up`(후속 질문), `unanswerable`(서울 밖·전월세·데이터 밖 기간·인사말·예측).
+- 리포트 JSON: `{ config: { model, effort, repeat, concurrency, maxCost, label, today, startedAt }, dataFingerprint: { tradeRows, maxDealDate, contentHash }, dataChanged, stoppedEarly, totalCost, rescoredAt, cases: [{ id, type, turns: [{ question, goldSql, ordered, gold: { columns, rows } }] }], turns: [{ caseId, type, repeat, turnIndex, question, status, answer, sql, columns, rows, answerNumbers: { numbers, unmatched, matched }, llmCalls, sqlFailures, usage, cost, latencyMs, error }] }`. `status`는 `correct`·`wrong`·`review`·`error`·`skipped`. `skipped` 턴도 기록해 예정 턴 수를 리포트만으로 셀 수 있다.
 
-### 요청 흐름 (`POST /conversations/:id/messages`)
-1. `ChatController`가 DTO·UUID를 검증한다. `ChatService.ask(id, question)`을 부르고, 대화가 없으면 404를 낸다.
-2. `ConversationRepository`에서 이미 끝난 턴을 최대 10개 읽는다. 각 턴을 `user: 질문` / `assistant: 답변 + (실행 SQL)` 텍스트로 이어 붙인다. 이전 턴의 도구 호출 원본과 thinking 블록은 다시 보내지 않는다(토큰 절약).
-3. `LlmClient.create({ system, tools: [run_sql], messages, output_format })`를 부른다. 응답이 `tool_use`이면 `SqlGuard` → `TradeQueryRepository.run(sql)` → tool_result를 붙여 다시 부른다(한도는 R8). 한 질문 안의 도구 반복에서는 `response.content`를 손대지 않고 그대로 이어 붙인다.
-4. 성공한 `run_sql`이 있는지 확인하고(R8), 최종 구조화 출력을 검증하고 chart를 보정한 뒤, user·assistant 메시지를 한 트랜잭션으로 저장하고 응답한다.
+### 실행 흐름 (`pnpm --filter api eval`)
+1. 인자를 읽고 `cases.json`을 `parseCases`로 검사한다. 모델 단가가 없으면 여기서 exit 1(R17).
+2. 데이터 지문을 읽고, 고른 케이스의 정답 SQL을 한 번씩 실행해 케이스 스냅샷과 함께 리포트에 담는다.
+3. (케이스 × 반복) 작업을 `--concurrency`개씩 돌린다. 반복마다 `MeteredLlmClient`·`ChatService`를 새로 만들고 `createConversation` → 턴마다 `ask(id, question, today)` → 채점(`gradeTurn`·`matchAnswerNumbers`)·비용(R17). 턴이 오류면 남은 턴은 `skipped`. 누적 비용이 한도를 넘으면 새 작업을 꺼내지 않는다.
+4. 데이터 지문을 다시 읽어 시작과 비교하고, 리포트 JSON과 요약 md(R18)를 쓰고 exit code를 돌려준다.
 
 ## 기술 결정
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 백엔드 | NestJS + TypeScript | 사용자 주력 스택 |
-| DB | PostgreSQL 16 (docker-compose), pgvector 확장 이미지 | ②의 RAG를 같은 DB에서 처리 |
-| DB 접근 | Kysely + `pg`, 마이그레이션은 Kysely `Migrator` | LLM이 만든 SQL을 raw로 다루는 방식과 맞춤(사용자 선택) |
-| LLM | Claude API, 공식 SDK `@anthropic-ai/sdk`, 모델은 `LLM_MODEL` 환경변수(기본 `claude-haiku-5-5`) | 질문 1,000개에 약 $2로 가장 저렴. ②에서 `claude-sonnet-5-5`와 정확도·비용 비교 |
-| 사고 깊이 | adaptive thinking(기본) + `LLM_EFFORT` 환경변수(기본 `medium`) | 비용을 줄이는 손잡이. ②에서 `low`와 비교 측정 |
-| function calling | `run_sql({ sql })` 도구 하나, `strict: true`, `tool_choice: auto` + `disable_parallel_tool_use: true` | 원문 「LLM이 SQL을 만들어 실행」을 그대로 구현. 병렬 호출을 막아 횟수 계산을 단순하게 함. `auto`는 호출을 보장하지 않으므로 R8 ②로 막음 |
-| 구조화 출력 | 최종 답변은 `output_config.format` JSON 스키마(`answer.schema.ts`), `strict: true` 도구와 한 요청에 함께 씀 | 차트 데이터를 기계가 읽을 수 있게. T3의 요청 조립 단위 테스트에서 두 설정이 함께 들어가는지 확인하고, 실제 호출로 시나리오를 확인 |
-| 실거래가 원천 | 공공데이터포털 15126468 「국토교통부_아파트 매매 실거래가 상세 자료」, `https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev`, 요청 `serviceKey`(발급받은 인코딩된 키를 그대로)·`LAWD_CD`·`DEAL_YMD`·`pageNo`·`numOfRows`·`_type=json`, 응답 JSON. 쓰는 필드: `sggCd`(숫자)·`umdNm`·`aptNm`·`excluUseAr`(숫자 ㎡)·`floor`·`dealAmount`(문자열 `"65,400"` 만원)·`dealYear`·`dealMonth`·`dealDay`·`buildYear`·`cdealType`(해제 `"O"`, 아니면 `" "`) | 상세판도 기본판처럼 해제 필드(`cdealType`·`cdealDay`)가 있고 단지 번호(`aptSeq`)·법정동 코드·도로명이 더 있다. 둘 다 거래 식별자는 없어 구·월 교체(R1)를 유지한다. JSON이 되므로 XML 파서를 쓰지 않는다. 항목 1건이면 `item`이 객체, 0건이면 `items`가 `""`로 온다(2026-12 실제 응답으로 확인) |
-| 임베딩(②) | Voyage AI API | Anthropic에 임베딩 API가 없음. 사용자 선택 |
-| 프론트(③) | Next.js + Recharts | 사용자 선택 |
-| 테스트 | Jest(Nest 기본) + supertest. e2e는 docker의 테스트 DB, LLM·국토부는 가짜 | 실제 API 비용 0원, 결과가 매번 같음 |
-| 패키지 관리 | pnpm workspace | `apps/api`, `apps/web`을 한 레포에서 관리 |
-| 비밀값 | `apps/api/.env`(gitignore됨): `ANTHROPIC_API_KEY`, `MOLIT_API_KEY`, `DATABASE_URL`, `DATABASE_READONLY_URL`, `LLM_MODEL`, `LLM_EFFORT` | `.env.example`에 키 이름만 둠 |
+| 평가 데이터 | 개발 DB의 실제 적재 데이터(2024-12~2026-12, 약 14만 건), 오늘 날짜는 `2026-12-15`로 고정 | 실제 질문 분포로 재야 의미가 있다. 날짜를 고정해야 「작년」·「최근 12개월」의 정답이 날마다 바뀌지 않는다. 지문(행 수·최대 계약일·id를 뺀 내용의 md5)을 시작·끝에 읽어 평가 중 적재와 리포트 사이의 데이터 차이를 잡는다. 행 수·최대 날짜만으로는 금액 정정을 못 잡는다 |
+| 정답 판정 | 정답 SQL 결과와 생성 결과의 값 비교(R14). 정수 정답은 정확히, 소수 정답만 0.5% 오차 | ①에서 정한 실행 결과 비교. SQL 문자열 비교는 같은 뜻의 다른 SQL을 틀리게 본다. 모든 숫자에 오차를 주면 연도·건수가 조금 달라도 통과한다. 컬럼별 정책을 케이스에 적는 대신 값의 모양으로 정해 정답 세트를 단순하게 둔다 |
+| 답할 수 없음 채점 | 고정 안내 응답만 자동 정답, 나머지는 모두 `review`로 사람이 판정 | 행 수만 보면 `[{ count: 0 }]` + 「없습니다」를 오답으로 본다. 숫자만 보면 숫자 없는 틀린 단정(「반드시 오릅니다」)을 정답으로 본다. 거절 표현 정규식이나 LLM 채점은 넣지 않는다. 대신 사람이 볼 양이 최대 5케이스 × 5번 × 3설정 = 75턴이다. 같은 답변은 묶어서 판정한다 |
+| 답변 숫자 일치 | 정규식 숫자 추출 + 반올림 허용 대조(R15), 보조 지표 | 비용 0원, 결과가 매번 같다. 계산한 숫자(두 행의 차이)는 `unmatched`로 나와 사람이 보고, 숫자를 바꿔 쓴 답은 잡지 못한다. 한계로 알고 쓰며 정규식을 더 키우지 않는다 |
+| 측정 | 평가 명령이 반복마다 `LlmClient`를 감싸서 센다 | `record-claude.ts`와 같은 방식. API 응답과 `ChatService` 테스트를 바꾸지 않는다. 반복마다 새로 만들어 동시 실행에서도 섞이지 않는다 |
+| 동시 실행 | 기본 4개 | 한 판(200번)이 약 5분. 지연은 동시 호출 영향이 있어 참고값으로 본다 |
+| 비용 한도 | 기본 5달러, 넘으면 새 반복을 시작하지 않음 | Sonnet이나 반복 수 설정 실수로 비용이 불어나는 것을 막는다. 예상: Haiku 한 판 약 0.5~1달러, Sonnet 약 3배 |
+| 리포트 | JSON(케이스 스냅샷·정답 결과·생성 결과 포함)·md(요약) 모두 커밋, `eval/reports/`는 prettier 검사에서 뺌 | ②-2에서 개선 전후를 같은 기록으로 비교한다. 채점 규칙이나 정답을 고치면 Claude를 다시 부르지 않고 `eval:report`로 다시 채점한다 |
+| 테스트 | 채점·집계는 단위, 평가 명령은 가짜 LLM + 테스트 DB e2e | 실제 Claude 호출은 R19에서 수동으로만(비용) |
 
 ## 결정 기록 (인터뷰)
 | 질문 | 답 |
 |---|---|
-| LLM 공급자 | 비용 비교 후 Claude 선택(Claude·OpenAI·Gemini 비교) |
-| 기본 모델 | Claude Haiku 5.5. 구현·테스트하면서 비용 절감 방법을 계속 본다 → R11(토큰 기록·캐싱), ②(비용 리포트·모델·effort 비교)에 반영 |
-| 데이터 범위 | 서울 25개구, 2023-01부터 |
-| SQL 생성 방식 | LLM이 SQL을 직접 생성 + 안전장치(읽기 전용 계정, SELECT 단일 문 검증, LIMIT, 타임아웃) |
-| 인증 | 로그인 없음, 서버가 발급한 대화 ID |
-| 프론트엔드 | Next.js + Recharts (③) |
-| RAG 대상 | 질문-SQL 예시 + 용어 설명 (②) |
-| RAG 임베딩 | Voyage AI API (②) |
-| 평가 채점 | 실행 결과 비교(정답 SQL 결과와 생성 SQL 결과 대조) (②) |
-| 응답 방식 | ①은 JSON 한 번에. SSE는 ③에서 단계 이벤트만 |
-| 모호한 질문(「제일 많이 오른」) | 기본값(최근 12개월과 그 직전 12개월의 ㎡당 평균가 상승률)을 적용하고 답변에 계산 기준을 명시 |
-| SPEC 분할 | 3단계(① API, ② 평가+RAG, ③ 화면) |
-| ORM | Kysely / raw pg |
-| 오류 처리 | SQL 오류는 LLM에 돌려줘 고치게 함(`run_sql` 최대 3번 + 최종 답변 호출 1번), 끝내 실패하면 201 + 안내 문구, LLM API 장애는 503 |
-| 스펙 리뷰(2026-12-14) 반영 | ① 유일 키 대신 구·월 단위 교체 적재(같은 값 거래 보존, 해제 반영), ② 전체 페이지 수집과 중간 실패 시 기존 행 보존, ③ 성공한 `run_sql` 없이 낸 답변은 안내문으로 대체, ④ 한도 = `run_sql` 3번 + 최종 답변 호출 1번, 병렬 호출 끔, ⑤ 이력 = 이미 끝난 턴 최대 10개 + 현재 질문, ⑥ 결과 행은 저장하지 않음 |
-| 스펙 3차 리뷰(2026-12-14, 학습 순서) 반영 | 기능은 그대로 두고 작업 순서만 바꿈: 안전장치 → 실제 Claude로 질문 하나 끝까지 처리(응답 기록) → 이력·자기 수정·사용량 → 전체 적재 → README. 샘플 데이터(seed)를 둠. ②는 평가 먼저, RAG는 필요한 만큼. 상승률 답변 표현 규칙 추가 |
-| API 문서·타입 공유(2026-12-15) | Swagger는 쓰지 않는다. 같은 레포의 TypeScript 프론트라 ③에서 `packages/shared` 타입 공유로 대신한다(응답이 바뀌면 web에서 타입 오류로 바로 드러남) |
-| 스펙 2차 리뷰(2026-12-14) 반영 | ① 적재 페이지 크기를 주입 가능하게(테스트 10), ② 1000행 제한은 SQL 문자열 보정 대신 커서 `FETCH 1000`(서브쿼리·CTE `LIMIT` 우회 차단, 순서 유지), ③ `max_tokens` 잘림 테스트 추가 |
+| 평가 규모 | 정답 질문 40개 × 반복 5번(유형 7개, 유형별 5~6개) |
+| 평가 데이터·날짜 | 실제 적재 데이터 + 오늘 날짜 고정(2026-12-15). `ChatService.ask`에 날짜 주입 |
+| 답변 충실도 채점 | 숫자 추출 규칙(LLM 채점 안 함) |
+| ②의 범위 | 평가 도구 + 기준점 + Haiku·Sonnet·effort 비교 + 틀린 유형 분석. RAG는 결과를 보고 ②-2에서 별도 `/spec` |
+| 결과 비교 규칙 | 값 기준 느슨한 비교(컬럼명 무시, 여분 컬럼 허용, 상대 오차 0.5%, 순서는 `ordered`만) |
+| ① 문서 | `docs/archive/`로 옮기고 새 SPEC·TASKS. 요구사항·작업 번호는 ①에 이어 R12·T20부터 |
+| 정답 세트 작성 | Claude 초안 → 사용자 검토·승인 후 기준점 실행 |
+| 비용 한도 | 기본 5달러, 넘으면 멈춤(`--max-cost`) |
+| 측정 방법 | 평가 명령에서 `LlmClient`를 감싸서 셈(`ChatService`·API 응답은 그대로) |
+| 동시 실행 | 기본 4개(`--concurrency`) |
+| 리포트 커밋 | JSON·요약 md 모두 커밋 |
+| 오류 턴 처리(기본값) | 정답률 분모에서 빼고 따로 센다. 오류가 5%를 넘으면 그 설정을 다시 돌린다 |
+| 오류로 건너뛴 후속 턴 | `skipped`로 기록. 단위마다 "k/m 정답(예정 n)", m < n이면 불완전으로 따로 셈(리뷰 반영) |
+| 스펙 2차 리뷰(2026-12-16) 반영 | ① 답할 수 없음은 고정 안내 응답만 자동 정답, 나머지 `review` ② `eval:report --cases`: `goldSql` 변경은 다시 조회, `ordered`·`type` 변경은 설정만 갱신, 질문·턴 구성·`today` 변경은 다시 쓸 수 없어 exit 1 |
+| 스펙 리뷰(2026-12-16) 반영 | ① 정수 정답은 정확 비교, 소수만 0.5% 오차 ② 답할 수 없음은 안내 응답·빈 결과 + 숫자 없는 답만 자동 정답, 나머지 `review` ③ 데이터 지문에 내용 해시, 시작·끝 비교, 평가 기간 적재 금지 ④ 리포트에 케이스 스냅샷·정답 결과·생성 결과를 저장하고 `eval:report`로 다시 채점(세 설정 모두 같은 기준) ⑤ 턴 상태 5가지와 예정·채점 수 분리 ⑥ 충실도 → 답변 숫자 일치(보조 지표), 숫자 없으면 해당 없음 ⑦ 동시 실행 측정·비용 한도 e2e |
 
 ## 완료 기준
 - `./check.sh` 종료 코드 0 (타입 검사, lint, 단위 테스트, e2e)
 - review가 요구사항마다 구현·테스트를 대조해 빠진 것 없음
-- `apps/api/README.md`에 실행 방법(docker compose, 마이그레이션, ingest, 서버 실행)과 실제 Claude로 시나리오 4개를 확인하는 curl 예시가 있음
+- 사용자가 승인한 `apps/api/eval/cases.json`, 세 설정의 리포트(JSON·md)가 `apps/api/eval/reports/`에 커밋됨
+- `docs/eval-analysis.md`에 비교표·오답 원인 분류·다음 단계 권장안이 있음
+- `apps/api/README.md`에 평가 실행 방법(`eval`, `--check-gold`, `eval:report`, 주요 옵션, 비용 주의)이 있음
