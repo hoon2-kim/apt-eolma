@@ -55,6 +55,7 @@ const SOCKET_ERROR_CODES = new Set([
  */
 const PG_CONNECTION_MESSAGES = [
     'Connection terminated',
+    'Query read timeout', // query_timeout(읽기 전용 풀 설정)을 넘김: 연결 뒤 DB가 응답 없이 멈춤
     'Client has encountered a connection error and is not queryable',
 ];
 
@@ -98,6 +99,7 @@ export class TradeQueryRepository {
      */
     async run(sql: string): Promise<QueryResult> {
         const client = await this.connect();
+        let connectionLost = false;
 
         try {
             const result = await fetchRows(client, sql);
@@ -115,18 +117,11 @@ export class TradeQueryRepository {
             }
 
             return { columns, rows: result.rows };
+        } catch (error) {
+            connectionLost = error instanceof QueryDbUnavailableError;
+            throw error;
         } finally {
-            // 성공·실패와 상관없이 트랜잭션을 닫고 연결을 풀에 돌려준다.
-            // rollback마저 실패했다면 연결이 끊겼거나 망가진 것이다. 그런 연결을 풀에 돌려주면
-            // 다음 질문이 그 연결을 받아 이유 없이 실패하므로, release(true)로 버린다.
-            let broken = false;
-            try {
-                await client.query('rollback');
-            } catch {
-                broken = true;
-            }
-
-            client.release(broken);
+            await closeTransaction(client, connectionLost);
         }
     }
 
@@ -137,6 +132,29 @@ export class TradeQueryRepository {
             throw new QueryDbUnavailableError(error);
         }
     }
+}
+
+/**
+ * 트랜잭션을 닫고 연결을 풀에 돌려준다. 성공·실패와 상관없이 부른다.
+ * 망가진 연결을 풀에 돌려주면 다음 질문이 그 연결을 받아 이유 없이 실패하므로 release(true)로 버린다.
+ *   - 연결 장애였으면 rollback을 보내지 않고 바로 버린다. query_timeout 뒤에도 멈춘 쿼리가 연결에 남아 있어,
+ *     rollback을 보내면 그 뒤에 줄을 서서 함께 멈춘다(요청이 끝나지 않음). 버린 연결의 트랜잭션은 DB가 정리한다.
+ *   - 그 밖에는 rollback을 보내고, rollback마저 실패하면 버린다.
+ */
+async function closeTransaction(client: PoolClient, connectionLost: boolean): Promise<void> {
+    if (connectionLost) {
+        client.release(true);
+        return;
+    }
+
+    let broken = false;
+    try {
+        await client.query('rollback');
+    } catch {
+        broken = true;
+    }
+
+    client.release(broken);
 }
 
 /** 읽기 전용 트랜잭션에서 커서로 앞의 MAX_ROWS행을 꺼낸다. 연결 문제로 실패하면 QueryDbUnavailableError로 바꾼다. */

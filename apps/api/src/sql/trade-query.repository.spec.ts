@@ -42,6 +42,7 @@ describe('TradeQueryRepository 오류 분류', () => {
         ['57P03 시작 중', databaseError('57P03', 'the database system is starting up')],
         ['ECONNRESET', socketError('ECONNRESET')],
         ['연결 중간 종료', new Error('Connection terminated unexpectedly')],
+        ['쿼리 제한 시간(query_timeout) 초과', new Error('Query read timeout')],
     ])('%s 은(는) QueryDbUnavailableError로 바꾼다', async (_name, error) => {
         const repo = new TradeQueryRepository(poolFailingWith(error));
 
@@ -60,5 +61,30 @@ describe('TradeQueryRepository 오류 분류', () => {
         const repo = new TradeQueryRepository(poolFailingWith(error));
 
         await expect(repo.run('select 1')).rejects.toBe(error);
+    });
+
+    it('연결 장애면 멈춘 연결에 rollback을 보내지 않고 연결을 버린다', async () => {
+        // query_timeout 뒤에도 멈춘 쿼리가 연결에 남아 있어, rollback을 보내면 그 뒤에 줄을 서서 같이 멈춘다
+        const queries: string[] = [];
+        const release = jest.fn();
+        const client = {
+            query: (text: string) => {
+                queries.push(text);
+
+                if (text.startsWith('declare')) {
+                    return Promise.reject(new Error('Query read timeout'));
+                }
+
+                return Promise.resolve({});
+            },
+            release,
+        };
+        const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+
+        await expect(new TradeQueryRepository(pool).run('select 1')).rejects.toBeInstanceOf(
+            QueryDbUnavailableError,
+        );
+        expect(queries).not.toContain('rollback');
+        expect(release).toHaveBeenCalledWith(true);
     });
 });

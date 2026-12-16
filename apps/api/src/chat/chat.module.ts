@@ -26,6 +26,13 @@ const READONLY_POOL = Symbol('READONLY_POOL');
  */
 const READONLY_CONNECT_TIMEOUT_MS = 3000;
 
+/**
+ * 연결된 뒤 쿼리 하나의 응답을 기다리는 최대 시간(클라이언트 쪽). statement_timeout(5초)은 DB가 살아 있어야 동작해서,
+ * 연결 뒤 DB가 멈추거나 네트워크가 소리 없이 끊기면 OS의 TCP 제한(수 분)까지 요청이 붙잡힌다.
+ * statement_timeout보다 길게 둔다: 짧으면 무거운 SQL도 연결 장애(503)로 끝나 Claude가 SQL을 줄일 기회를 잃는다.
+ */
+const READONLY_QUERY_TIMEOUT_MS = 7000;
+
 function createClaudeLlmClient(): ClaudeLlmClient {
     const model = process.env.LLM_MODEL ?? 'claude-haiku-5-5';
     const effort = parseLlmEffort(process.env.LLM_EFFORT);
@@ -46,7 +53,10 @@ function createReadonlyPool(): Pool {
         );
     }
 
-    return createPool(connectionString, { connectionTimeoutMillis: READONLY_CONNECT_TIMEOUT_MS });
+    return createPool(connectionString, {
+        connectionTimeoutMillis: READONLY_CONNECT_TIMEOUT_MS,
+        query_timeout: READONLY_QUERY_TIMEOUT_MS,
+    });
 }
 
 @Module({

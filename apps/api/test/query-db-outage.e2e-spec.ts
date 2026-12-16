@@ -5,8 +5,10 @@
  * "조회 DB만 죽은" 상황이 된다. 두 가지 장애를 흉내 낸다:
  *   - 닫힌 포트: 연결이 바로 거부된다(ECONNREFUSED)
  *   - 연결은 받지만 아무 응답도 하지 않는 TCP 서버: 제한 시간(connectionTimeoutMillis)이 없으면 요청이 끝나지 않는다
+ *   - 연결·인증은 되었는데 SQL 실행부터 응답이 멈추는 DB: 실제 DB 앞의 프록시가 declare(실행)부터 전달을 멈춘다.
+ *     쿼리 제한 시간(query_timeout)이 없으면 OS의 TCP 제한(수 분)까지 요청이 붙잡힌다
  */
-import { type AddressInfo, type Server, type Socket, createServer } from 'node:net';
+import { type AddressInfo, type Server, type Socket, connect, createServer } from 'node:net';
 
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -37,6 +39,42 @@ async function closedPort(): Promise<number> {
 async function silentServer(): Promise<{ server: Server; sockets: Socket[]; port: number }> {
     const sockets: Socket[] = [];
     const server = createServer((socket) => sockets.push(socket));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    const { port } = server.address() as AddressInfo;
+
+    return { server, sockets, port };
+}
+
+/**
+ * 실제 테스트 DB(5435) 앞에 두는 프록시. 연결·인증·begin은 그대로 전달하고,
+ * 클라이언트가 declare(SQL 실행)를 보내는 순간부터 양쪽 전달을 멈춘다(연결은 끊지 않는다).
+ */
+async function freezingProxy(): Promise<{ server: Server; sockets: Socket[]; port: number }> {
+    const sockets: Socket[] = [];
+
+    const server = createServer((client) => {
+        const upstream = connect(5435, '127.0.0.1');
+        sockets.push(client, upstream);
+        let frozen = false;
+
+        client.on('data', (chunk) => {
+            if (chunk.includes('declare')) {
+                frozen = true;
+            }
+
+            if (!frozen) {
+                upstream.write(chunk);
+            }
+        });
+        upstream.on('data', (chunk) => {
+            if (!frozen) {
+                client.write(chunk);
+            }
+        });
+        client.on('error', () => undefined);
+        upstream.on('error', () => undefined);
+    });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 
     const { port } = server.address() as AddressInfo;
@@ -124,4 +162,19 @@ describe('조회 DB 장애', () => {
             await new Promise((resolve) => silent.server.close(resolve));
         }
     }, 20_000);
+
+    it('연결 뒤 SQL 실행에 DB가 응답하지 않으면 쿼리 제한 시간 안에 503을 준다', async () => {
+        const proxy = await freezingProxy();
+        const app = await startApp(proxy.port);
+        const startedAt = Date.now();
+
+        try {
+            await expectDbUnavailable(app);
+            expect(Date.now() - startedAt).toBeLessThan(15_000);
+        } finally {
+            await app.close();
+            proxy.sockets.forEach((socket) => socket.destroy());
+            await new Promise((resolve) => proxy.server.close(resolve));
+        }
+    }, 30_000);
 });
