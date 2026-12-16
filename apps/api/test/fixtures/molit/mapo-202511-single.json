@@ -1,0 +1,46 @@
+{
+    "response": {
+        "header": { "resultCode": "000", "resultMsg": "OK" },
+        "body": {
+            "items": {
+                "item": {
+                    "aptDong": " ",
+                    "aptNm": "천우",
+                    "aptSeq": "11440-83",
+                    "bonbun": "0436",
+                    "bubun": "0006",
+                    "buildYear": 2002,
+                    "buyerGbn": "개인",
+                    "cdealDay": " ",
+                    "cdealType": " ",
+                    "dealAmount": "65,400",
+                    "dealDay": 27,
+                    "dealMonth": 11,
+                    "dealYear": 2025,
+                    "dealingGbn": "중개거래",
+                    "estateAgentSggNm": "서울 마포구",
+                    "excluUseAr": 66.46,
+                    "floor": 4,
+                    "jibun": "436-6",
+                    "landCd": 1,
+                    "landLeaseholdGbn": "N",
+                    "rgstDate": "26.03.05",
+                    "roadNm": "방울내로5길",
+                    "roadNmBonbun": "00008",
+                    "roadNmBubun": "00000",
+                    "roadNmCd": 4139217,
+                    "roadNmSeq": "01",
+                    "roadNmSggCd": 11440,
+                    "roadNmbCd": 0,
+                    "sggCd": 11440,
+                    "slerGbn": "개인",
+                    "umdCd": 12300,
+                    "umdNm": "망원동"
+                }
+            },
+            "numOfRows": 1,
+            "pageNo": 1,
+            "totalCount": 96
+        }
+    }
+}

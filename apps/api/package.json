@@ -1,0 +1,51 @@
+{
+    "name": "api",
+    "private": true,
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json",
+        "start": "node --env-file-if-exists=.env dist/main.js",
+        "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
+        "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+        "ingest": "tsx --env-file-if-exists=.env src/ingest/ingest.command.ts",
+        "record:claude": "tsx --env-file-if-exists=.env test/record-claude.ts",
+        "typecheck": "tsc --noEmit",
+        "lint": "eslint . && prettier --check --log-level warn .",
+        "format": "prettier --write .",
+        "test": "NODE_OPTIONS=\"--experimental-vm-modules --no-warnings=ExperimentalWarning\" jest",
+        "test:e2e": "NODE_OPTIONS=\"--experimental-vm-modules --no-warnings=ExperimentalWarning\" jest --config test/jest-e2e.json --runInBand"
+    },
+    "dependencies": {
+        "@anthropic-ai/sdk": "^1.20.0",
+        "@nestjs/common": "^12.6.3",
+        "@nestjs/core": "^12.6.3",
+        "@nestjs/platform-express": "^12.6.3",
+        "kysely": "^0.29.9",
+        "libpg-query": "^18.3.0",
+        "pg": "^8.23.1",
+        "reflect-metadata": "^0.2.2",
+        "rxjs": "^7.8.2"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@nestjs/testing": "^12.6.3",
+        "@types/jest": "^30.0.0",
+        "@types/node": "^24",
+        "@types/pg": "^8.23.1",
+        "@types/supertest": "^7.2.1",
+        "eslint": "^10.17.0",
+        "jest": "^30.5.2",
+        "prettier": "^3.10.2",
+        "supertest": "^7.3.2",
+        "ts-jest": "^29.4.15",
+        "tsx": "^4.23.16",
+        "typescript": "~5.9.3",
+        "typescript-eslint": "^8.75.0"
+    },
+    "jest": {
+        "preset": "ts-jest",
+        "testEnvironment": "node",
+        "rootDir": "src",
+        "testRegex": ".*\\.spec\\.ts$",
+        "passWithNoTests": true
+    }
+}
