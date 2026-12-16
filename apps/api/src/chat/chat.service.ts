@@ -48,6 +48,14 @@ const MAX_LLM_CALLS = 4;
  */
 const MAX_HISTORY_TURNS = 10;
 
+/**
+ * run_sql 결과를 Claude에 넘길 최대 크기(tool_result JSON의 UTF-8 바이트). 행 수 상한(1000행)만으로는
+ * 한 칸이 큰 결과(예: select repeat('x', 10000000))를 막지 못해, 입력 토큰 비용이 튀거나 API 요청 크기를 넘는다.
+ * 정상 결과는 1000행을 채워도 대략 50~150KB, 지금까지의 질문은 수 KB다. 낮추면 컬럼이 많은 정상 결과도 거절된다.
+ * shortcut: 결과를 DB에서 다 받은 뒤 재므로 Node 메모리 사용 자체는 막지 못한다. 막아야 하면 커서로 나눠 읽으며 잰다.
+ */
+export const MAX_RESULT_BYTES = 100 * 1024;
+
 export const FALLBACK_ANSWER =
     '질문에 답하지 못했습니다. 지역·기간·면적을 넣어 다시 질문해 주세요.';
 
@@ -190,11 +198,19 @@ export class ChatService {
         try {
             const checkedSql = await this.guard.check(input.sql);
             const { columns, rows } = await this.tradeQuery.run(checkedSql);
+            const content = JSON.stringify({ columns, rows });
+
+            // 너무 큰 결과는 실패처럼 돌려줘 Claude가 집계하거나 컬럼을 줄여 다시 조회하게 한다
+            if (Buffer.byteLength(content, 'utf8') > MAX_RESULT_BYTES) {
+                throw new Error(
+                    `결과가 너무 큽니다(${MAX_RESULT_BYTES / 1024}KB 초과). GROUP BY로 집계하거나 컬럼을 줄여 다시 조회해 주세요.`,
+                );
+            }
 
             const result: Anthropic.ToolResultBlockParam = {
                 type: 'tool_result',
                 tool_use_id: toolUse.id,
-                content: JSON.stringify({ columns, rows }),
+                content,
             };
 
             return { result, run: { sql: input.sql, columns, rows } };

@@ -12,7 +12,7 @@ import type { ConversationRepository } from '../conversation/conversation.reposi
 import type { SqlGuard } from '../sql/sql-guard';
 import { QueryDbUnavailableError, type TradeQueryRepository } from '../sql/trade-query.repository';
 import { ConversationNotFoundError, LlmUnavailableError } from './chat.errors';
-import { ChatService, FALLBACK_ANSWER, correctChart } from './chat.service';
+import { ChatService, FALLBACK_ANSWER, MAX_RESULT_BYTES, correctChart } from './chat.service';
 
 describe('correctChart', () => {
     const columns = ['month', 'trade_count'];
@@ -229,6 +229,54 @@ describe('ChatService.ask 실패 처리', () => {
             });
         },
     );
+
+    it('결과 JSON이 100KB를 넘으면 결과 대신 줄이라는 is_error를 넣고, 그 조회는 성공으로 치지 않는다', async () => {
+        // 행은 1개여도 한 칸이 크면(repeat 등) 입력 토큰 비용이 튀고 API 요청 크기를 넘을 수 있다
+        expect(MAX_RESULT_BYTES).toBe(100 * 1024);
+        runQuery.mockResolvedValueOnce({
+            columns: ['s'],
+            rows: [{ s: 'x'.repeat(MAX_RESULT_BYTES) }],
+        });
+        llm.script(toolUse(GOOD_SQL, 'toolu_1'), finalAnswer({ answer: '답', chart: null }));
+
+        const result = await chat.ask('conv-1', '질문');
+
+        const lastTurn = llm.requests[1].messages[llm.requests[1].messages.length - 1];
+        expect(lastTurn).toEqual({
+            role: 'user',
+            content: [
+                {
+                    type: 'tool_result',
+                    tool_use_id: 'toolu_1',
+                    content: expect.stringContaining('결과가 너무 큽니다'),
+                    is_error: true,
+                },
+            ],
+        });
+        expect(result).toMatchObject(FALLBACK);
+    });
+
+    it('결과 JSON이 100KB 이하면 그대로 넘긴다(한글은 UTF-8 3바이트로 잰다)', async () => {
+        // 한글 3만 자 = 9만 바이트 + JSON 틀. 글자 수(3만)가 아니라 바이트로 재는지 본다
+        const rows = [{ s: '가'.repeat(30_000) }];
+        runQuery.mockResolvedValueOnce({ columns: ['s'], rows });
+        llm.script(toolUse(GOOD_SQL, 'toolu_1'), finalAnswer({ answer: '답', chart: null }));
+
+        await chat.ask('conv-1', '질문');
+
+        const lastTurn = llm.requests[1].messages[llm.requests[1].messages.length - 1];
+        expect(lastTurn).toMatchObject({
+            content: [{ type: 'tool_result', content: JSON.stringify({ columns: ['s'], rows }) }],
+        });
+
+        runQuery.mockResolvedValueOnce({ columns: ['s'], rows: [{ s: '가'.repeat(35_000) }] });
+        llm.script(toolUse(GOOD_SQL, 'toolu_1'), finalAnswer({ answer: '답', chart: null }));
+
+        await chat.ask('conv-1', '질문');
+
+        const bigTurn = llm.requests[1].messages[llm.requests[1].messages.length - 1];
+        expect(bigTurn).toMatchObject({ content: [{ is_error: true }] });
+    });
 
     it('성공한 조회가 둘이면 응답·저장의 sql과 chart 보정은 마지막 조회를 기준으로 한다', async () => {
         llm.script(
