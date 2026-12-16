@@ -59,6 +59,12 @@ describe('TradeQueryRepository', () => {
         expect(rows).toEqual([{ deal_date: '2024-12-07' }]);
     });
 
+    it('시간대 없는 timestamp 값도 로컬 시간대로 바꾸지 않고 문자열 그대로 돌려준다', async () => {
+        const { rows } = await repo.run("select timestamp '2026-01-01 00:00:00' as m");
+
+        expect(rows).toEqual([{ m: '2026-01-01 00:00:00' }]);
+    });
+
     it('SQL 오류는 그대로 던지고 다음 조회는 정상으로 된다', async () => {
         await expect(repo.run('select no_such_column from apt_trade')).rejects.toThrow(
             /no_such_column/,

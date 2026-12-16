@@ -31,9 +31,18 @@ types.setTypeParser(types.builtins.INT8, (value) => {
  *
  * 기본값은 JS Date인데, 서버 시간대(KST) 자정으로 만들어져 JSON에서는 UTC인 '2024-12-06T15:00:00.000Z'가 된다.
  * 날짜가 하루 밀려 보이고, run_sql 결과를 읽는 Claude도 이 어긋남을 설명하느라 답이 길어진다.
- * date에는 시각이 없으니 시간대 변환을 아예 하지 않는다. timestamp 타입은 건드리지 않는다.
+ * date에는 시각이 없으니 시간대 변환을 아예 하지 않는다.
  */
 types.setTypeParser(types.builtins.DATE, (value) => value);
+
+/**
+ * 시간대 없는 timestamp도 '2026-01-01 00:00:00' 문자열 그대로 받는다. (앱 전체에 적용된다)
+ *
+ * 기본값은 Node 로컬 시간대(KST)로 해석한 Date라, JSON에서는 '2025-12-31T15:00:00.000Z'가 되어 하루 밀린다.
+ * 생성 SQL이 deal_date::timestamp나 date + interval을 쓰면 이 타입이 나오고, 평가 채점이 날짜를 틀리게 본다.
+ * timestamptz는 건드리지 않는다. 시간대가 있는 값이라 Date로 받아도 시각이 바뀌지 않는다(DB 시간대 UTC).
+ */
+types.setTypeParser(types.builtins.TIMESTAMP, (value) => value);
 
 const logger = new Logger('Database');
 
