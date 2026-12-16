@@ -27,7 +27,7 @@ disable-model-invocation: true
 - 사용자가 큰 그림에 동의하면 SPEC을 쓴다.
 
 ## 3. docs/SPEC.md
-- 먼저 브랜치를 본다. 레포 기본 브랜치(`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, 알 수 없으면 main) 위에 있으면 `git switch -c <type>/<짧은-영문-설명>`(예: `feat/todo-crud`, 소문자와 하이픈만)으로 기능 브랜치를 만든다. SPEC과 TASKS도 이 브랜치에서 커밋해 PR에 함께 들어가게 한다.
+- 먼저 브랜치를 본다. 레포 기본 브랜치(`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, 알 수 없으면 main) 위에 있으면 첫 묶음의 브랜치(4단계)를 `git switch -c`로 만든다. SPEC과 TASKS는 이 브랜치에서 커밋해 첫 PR에 함께 들어가게 한다.
 - `.claude/skills/spec/template.md` 양식을 따른다.
 - 요구사항 하나에 ID 하나(R1, R2…)를 단다. 인수 조건은 테스트로 옮길 수 있는 문장으로 쓴다(입력 → 상태 코드 + 바뀐 값, 실패 경우는 값이 그대로).
 - 원문에 있는 필수 테스트 시나리오는 각각 요구사항 행으로 만든다.
@@ -36,15 +36,18 @@ disable-model-invocation: true
 
 ## 4. docs/TASKS.md
 - 체크리스트 형식이다. 한 작업은 한 세션 안에 끝나는 크기로 잡는다.
+- 작업을 PR 묶음으로 나눈다. 묶음 하나 = 브랜치 하나 = PR 하나다. 묶음은 혼자 머지해도 기본 브랜치가 깨지지 않는 기능 단위로, 작업 2~5개, 예상 변경 400줄 안팎(뼈대 생성·lock 파일 같은 생성 코드는 빼고)으로 잡는다. 리뷰어가 한 번에 읽을 수 있어야 해서다. 브랜치 이름은 `<type>/<짧은-영문-설명>`(소문자와 하이픈만)이다.
   ```
+  ## PR 1: chore/check-and-skeleton — 검사 명령과 뼈대
   - [ ] T1 검사 명령 만들기 — 끝 조건: ./check.sh exit 0
+
+  ## PR 2: feat/signup — 회원가입
   - [ ] T2 R1 회원가입 — 끝 조건: R1 테스트 통과, ./check.sh 통과
   ```
 - 프로젝트 루트에 check.sh가 없으면 T1은 항상 "검사 명령 만들기"다. 넣을 것은 타입 검사, lint, 테스트다. check-file.sh(파일 하나 lint)도 함께 만든다.
 - 끝 조건은 계층별로 적는다: 규칙 계층은 단위 테스트, 요구사항 시나리오는 e2e.
 - 그 다음은 요구사항 순서대로 놓는다. 제출물이나 문서 조건이 있으면 마지막 작업으로 둔다.
-- SPEC 하나가 PR 하나가 된다. 작업 3~5개, 예상 변경 400줄 안팎(뼈대 생성·lock 파일 같은 생성 코드는 빼고)을 넘을 것 같으면 SPEC을 나누자고 제안한다.
 
 ## 5. 마무리
-- 두 파일의 경로와 요구사항 수, 작업 수를 보고한다.
+- 두 파일의 경로와 요구사항 수, 작업 수, PR 묶음 수를 보고한다.
 - 사용자에게 이렇게 안내한다: "SPEC.md와 TASKS.md를 검토하고 고칠 부분은 직접 고치세요. 그다음 커밋하고(예: `docs: 할 일 API 스펙 작성`) `/clear`를 한 뒤 `/next`로 시작하세요."
