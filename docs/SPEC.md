@@ -62,20 +62,24 @@
 apt-eolma/
 ├─ package.json · pnpm-workspace.yaml   # pnpm workspace (apps/*)
 ├─ docker-compose.yml                   # postgres:16 (+ pgvector 이미지, ②에서 사용)
+├─ docker/init-test-db.sql              # 같은 컨테이너에 테스트 DB(apt_eolma_test) 생성
 ├─ check.sh · check-file.sh
 ├─ docs/SPEC.md · docs/TASKS.md
 └─ apps/
    ├─ api/                              # NestJS (①②)
    │  ├─ .env.example                   # 복사해 .env로(gitignore됨)
    │  ├─ src/
-   │  │  ├─ main.ts · app.module.ts
-   │  │  ├─ db/          database.module.ts · schema.ts(Kysely 타입) · migrations/
-   │  │  ├─ chat/        chat.controller.ts · chat.service.ts · chat.dto.ts · prompt.ts · answer.schema.ts
+   │  │  ├─ main.ts · app.module.ts     # app.module이 전역 예외 필터를 등록
+   │  │  ├─ common/       app-exception.filter.ts(도메인 예외 → HTTP 상태 코드)
+   │  │  ├─ db/           database.module.ts · schema.ts(Kysely 타입) · migrate.ts · migrations/ · seed.sql · seed.ts
+   │  │  ├─ chat/         chat.controller.ts · chat.service.ts · chat.module.ts · chat.dto.ts · chat.errors.ts · prompt.ts · answer.schema.ts
    │  │  ├─ conversation/ conversation.repository.ts
-   │  │  ├─ sql/         sql-guard.ts · trade-query.repository.ts
-   │  │  ├─ llm/         llm.client.ts
-   │  │  └─ ingest/      molit.client.ts · ingest.service.ts · trade.repository.ts · ingest.cli.ts
-   │  └─ test/           *.e2e-spec.ts · fakes/(FakeLlmClient, FakeMolitClient)
+   │  │  ├─ sql/          sql-guard.ts · trade-query.repository.ts
+   │  │  ├─ llm/          llm.client.ts
+   │  │  └─ ingest/       molit.client.ts · ingest.service.ts · trade.repository.ts · ingest.command.ts
+   │  └─ test/            *.e2e-spec.ts · record-claude.ts(실제 Claude 녹화 명령)
+   │     ├─ fakes/        scripted-llm.client.ts(ScriptedLlmClient: 정해 둔 응답·녹화 재생)
+   │     └─ fixtures/     claude/(실제 Claude 요청·응답 녹화) · molit/(국토부 응답 녹화)
    └─ web/                              # Next.js (③에서 생성)
 ```
 

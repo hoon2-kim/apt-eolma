@@ -17,6 +17,7 @@
 - DB는 `localhost:5435`이고, 개발 DB는 `apt_eolma`, 테스트 DB는 `apt_eolma_test`다. `check.sh`가 테스트 DB 주소를 넣어 준다.
 - 비밀값은 `apps/api/.env`(gitignore됨)에 있다. 읽거나 커밋하지 않는다. 키 이름은 `.env.example`에 있다.
 - 이미 적용한 마이그레이션은 고치지 않는다. 바꿀 것이 있으면 새 번호 파일을 만든다.
+- 실제 Claude 응답 녹화는 `apps/api/test/fixtures/claude/`에 있고 `pnpm --filter api record:claude <이름> "<질문>"`으로 만든다(실제 호출이라 비용이 든다). 재생 e2e가 이 녹화를 쓰므로 요청 모양(이력·도구·messages)을 바꾸면 다시 녹화한다.
 
 ## 규칙
 - 자동 테스트는 가짜 LLM(`test/fakes/`)으로만 돌린다. 실제 Claude 호출은 수동 확인할 때만 한다(비용이 든다).
