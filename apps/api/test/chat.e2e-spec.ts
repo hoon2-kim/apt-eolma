@@ -417,6 +417,7 @@ describe('대화 API', () => {
             'scenario2-follow-up',
             'scenario3-alias',
             'scenario4-monthly',
+            'scenario5-compare',
         ])(
             '%s: 턴마다 녹화 때와 같은 sql·rows·chart를 주고, 녹화 때와 같은 대화를 보낸다',
             async (name) => {
@@ -436,6 +437,15 @@ describe('대화 API', () => {
 
             expect(followUp.sql).toContain("sgg_name = '성동구'");
             expect(followUp.sql).not.toContain('마포구');
+        });
+
+        it('scenario5-compare: 비교를 직접 요청한 후속 질문은 두 구를 한 SQL로 조회한다', async () => {
+            // 각각 따로 조회하면 마지막 조회(한 구)만 화면 표에 나가 비교 답과 어긋난다
+            const recording = await replay('scenario5-compare');
+            const compare = recording.turns[1].result;
+
+            expect(compare.sql).toContain("IN ('마포구', '성동구')");
+            expect(compare.rows).toHaveLength(2);
         });
 
         it('sql-error: 실패한 run_sql을 is_error로 돌려준 뒤의 실제 응답도 같은 결과로 재생된다', async () => {

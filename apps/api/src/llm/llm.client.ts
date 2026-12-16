@@ -69,9 +69,14 @@ const MAX_TOKENS = 16000;
 
 const RUN_SQL_TOOL: Anthropic.Tool = {
     name: RUN_SQL_TOOL_NAME,
+    // 공식 문서 권장: 하는 일·쓸 때·제약·오류 시 행동을 3~4문장 이상. 바꾸면 tools부터 프롬프트 캐시가 새로 만들어진다
     description:
-        'apt_trade 테이블에 PostgreSQL SELECT 문 하나를 실행하고 결과 컬럼과 행(최대 1000행)을 돌려준다. ' +
-        '실패하면 오류 메시지를 돌려주니 고쳐서 다시 부른다.',
+        'apt_trade 테이블(서울 아파트 매매 실거래, 거래 1건 = 1행)에 PostgreSQL 조회를 읽기 전용으로 실행하고 ' +
+        '결과 컬럼과 행을 JSON으로 돌려준다. 답변에 쓸 숫자(평균가, 거래 건수, 월별 추이 등)가 필요할 때 부른다. ' +
+        'SELECT 또는 WITH로 시작하는 문 하나만 받는다(세미콜론으로 여러 문을 잇지 않는다). ' +
+        'apt_trade 밖의 테이블과 시스템 카탈로그는 조회할 수 없다. ' +
+        '결과는 최대 1000행까지만 돌아오니 행이 많아질 것 같으면 GROUP BY로 묶는다. 실행이 5초를 넘으면 끊긴다. ' +
+        '실패하면 오류 메시지를 돌려주니 읽고 SQL을 고쳐 다시 부른다.',
     strict: true,
     cache_control: { type: 'ephemeral' },
     input_schema: {

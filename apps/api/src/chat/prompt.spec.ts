@@ -55,8 +55,28 @@ describe('buildSystemPrompt', () => {
 
     it('이전 턴 수치는 다시 조회하지 말고, 답의 근거가 되는 조회를 마지막에 실행하게 한다', () => {
         // 화면에는 마지막으로 성공한 조회의 SQL·행이 나가므로, 비교용 재조회가 마지막이면 답과 표가 어긋난다
-        expect(fixed).toContain('이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않는다');
+        expect(fixed).toContain(
+            '이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않고 이력의 숫자를 인용한다',
+        );
         expect(fixed).toContain('답변의 근거가 되는 조회를 마지막에 실행한다');
+    });
+
+    it('비교 대상을 한 SQL에 넣는 것은 사용자가 비교를 직접 요청할 때로 한정한다', () => {
+        // 한정하지 않으면 「다시 조회하지 않는다」와 반대로 읽혀 후속 질문마다 앞 지역을 다시 조회할 수 있다
+        expect(fixed).toContain(
+            '단, 사용자가 비교를 직접 요청하면 비교 대상을 한 SQL에 함께 넣는다',
+        );
+    });
+
+    it('run_sql 도구 설명에 있는 제약(행 수 상한, 오류 시 재시도, 문 하나)은 시스템 프롬프트에 되풀이하지 않는다', () => {
+        expect(fixed).not.toContain('1000');
+        expect(fixed).not.toContain('오류가 돌아오면');
+        expect(fixed).not.toContain('세미콜론');
+    });
+
+    it('컬럼 별칭 규칙과 계산 기준 규칙에 이유를 붙인다', () => {
+        expect(fixed).toContain('차트 축');
+        expect(fixed).toContain('사용자가 숫자를 검증할 수 있게');
     });
 
     it('답변에 계산 기준을 적으라고 한다', () => {

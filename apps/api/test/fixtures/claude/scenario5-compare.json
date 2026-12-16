@@ -1,0 +1,660 @@
+{
+    "recordedAt": "2026-12-16T08:34:51.132Z",
+    "turns": [
+        {
+            "question": "작년 마포구 84㎡ 평균 거래가는?",
+            "calls": [
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count). 이름이 겹치면 값이 덮어써지고, 차트 축(chart의 x·y)이 이 컬럼명을 그대로 쓰기 때문이다.\n- 이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않고 이력의 숫자를 인용한다.\n  단, 사용자가 비교를 직접 요청하면 비교 대상을 한 SQL에 함께 넣는다(예: sgg_name IN ('마포구', '성동구')).\n- 답변의 근거가 되는 조회를 마지막에 실행한다. 화면에는 마지막으로 성공한 조회의 SQL과 결과 표가 답변과 함께 나간다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수). 사용자가 숫자를 검증할 수 있게 하려는 것이다.\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-16(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "작년 마포구 84㎡ 평균 거래가는?"
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블(서울 아파트 매매 실거래, 거래 1건 = 1행)에 PostgreSQL 조회를 읽기 전용으로 실행하고 결과 컬럼과 행을 JSON으로 돌려준다. 답변에 쓸 숫자(평균가, 거래 건수, 월별 추이 등)가 필요할 때 부른다. SELECT 또는 WITH로 시작하는 문 하나만 받는다(세미콜론으로 여러 문을 잇지 않는다). apt_trade 밖의 테이블과 시스템 카탈로그는 조회할 수 없다. 결과는 최대 1000행까지만 돌아오니 행이 많아질 것 같으면 GROUP BY로 묶는다. 실행이 5초를 넘으면 끊긴다. 실패하면 오류 메시지를 돌려주니 읽고 SQL을 고쳐 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci56cKJBnyxQUTWjbBjtY",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "CAQSywcKEAgkGAI4AUIIdGhpbmtpbmcSDFDTAWkFXpUqTzA5TRoMuclMQWhp5kY7YCVuIjBhJBuAaOFppkE3JS9Z+5KbqfOvaAKjG7UE8ONO6mM2m9OsFbidBeI/o1nhO8Og6YAq6Aakz3wWfY0+V8LKNd4lowTWEWQykDDx+HyeOQiYJuKCAwUNN6FXDgHsSc6ECFbdjYnA0GTS+1sSkL6rtj4whfah3UfSeRVT4X7RP0HPCQNdM53fLC4geSfSknwNBdNApcR6CSRT3ErVKuHMEXHZ8KTAcTaFSNpblDZEA1KwS65BgyX/tLoCeZbehQFlyKRddyCxVLx5KPUFX2MiuPdEafMTbiJnCnjgd2WebAQiHl3b5fhyp3aU1KwYHLeLmYbpI/8gouAZ+eWawrQFQt9BR/jbt7lsudR8umZbFJmVBbsCJVJWKtACn6AqG33ej79qmgtKu1g3F05N4Ojh94Z1AANJYEzLh9SmKYreHGOWpe+Zr1vs43h9UBs/a4USTzbKXOiWkzsaO6WVXfhJPJljXzdvwu+w0irEvwzVbLY5b5ZbS8TjxqVaVxM2FLRmx5eySQRiaEQOPlQhwAcy0JE8FlvDDeXAVKGmkUdai9NHMRWUG2mRXGz9kkBL4MRNqh37zT/YQ3AxUQ2DrpMjvde/yb9btHDInh58f8E6r2Rzrkqd/i+sXknQkepQ2iDugLJX3gkIGF4ev7w8nxLXi7KWlaWZ22mVD72OJ20XEJBeiznzYsGieM/8eLWmcRb0mAT6/NQUqID64wT3Rt7hs1uDOPWRLVhRU3TaSt9ZSvsRMu6yKSxrEJURvAUDEGECjAc8+HnrI8xjIFCrM23pu00eoiclj2LvDhumBllBYR2jnch3FGwMLRUWdplPcJvYGp2iUwkK/CL1Dss/b9rhx5qBVkRnAEvaxdz0/B4eibQVL3bYNVF++WCKI30pBix74uzRtHfhu9eEMDhlqV/ClPZkGFlH2NaEjBC2d0Fuy9NzxxjMQ9Ll/7SRmEvL//1Ukpk/zSxO2fjLc3HvFj+4XouVsZej/e5z4FirCs9N7+D/x7CnZnkLufSysLO4CNeDrb5x1fXFD1nyx8Kb9/TMkgnvMoOCTk7Zr+qjmAPCLKmPcT/RBGLbByf5utmJjQanLLv+4+XG/5nDwa0LrJz5sKmw3fX3HvqNm4jHr01aDtsuseiWfH9Vtb/YvBnapKZt0OKw1H6cXRNUrUzPrJSrwcDXWJUIR4pOOe8JtVo4YTxHXaWsAwaE5AZDbi3sn7aoaFv3a959wmKX8OlIUhgB"
+                            },
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_01RHfc6EYXqc2YqtcR4ikfgK",
+                                "name": "run_sql",
+                                "input": {
+                                    "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31'"
+                                },
+                                "caller": {
+                                    "type": "direct"
+                                }
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "tool_use",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 119,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2487,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 303,
+                            "output_tokens_details": {
+                                "thinking_tokens": 136
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                },
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count). 이름이 겹치면 값이 덮어써지고, 차트 축(chart의 x·y)이 이 컬럼명을 그대로 쓰기 때문이다.\n- 이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않고 이력의 숫자를 인용한다.\n  단, 사용자가 비교를 직접 요청하면 비교 대상을 한 SQL에 함께 넣는다(예: sgg_name IN ('마포구', '성동구')).\n- 답변의 근거가 되는 조회를 마지막에 실행한다. 화면에는 마지막으로 성공한 조회의 SQL과 결과 표가 답변과 함께 나간다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수). 사용자가 숫자를 검증할 수 있게 하려는 것이다.\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-16(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "작년 마포구 84㎡ 평균 거래가는?"
+                            },
+                            {
+                                "role": "assistant",
+                                "content": [
+                                    {
+                                        "type": "thinking",
+                                        "thinking": "",
+                                        "signature": "CAQSywcKEAgkGAI4AUIIdGhpbmtpbmcSDFDTAWkFXpUqTzA5TRoMuclMQWhp5kY7YCVuIjBhJBuAaOFppkE3JS9Z+5KbqfOvaAKjG7UE8ONO6mM2m9OsFbidBeI/o1nhO8Og6YAq6Aakz3wWfY0+V8LKNd4lowTWEWQykDDx+HyeOQiYJuKCAwUNN6FXDgHsSc6ECFbdjYnA0GTS+1sSkL6rtj4whfah3UfSeRVT4X7RP0HPCQNdM53fLC4geSfSknwNBdNApcR6CSRT3ErVKuHMEXHZ8KTAcTaFSNpblDZEA1KwS65BgyX/tLoCeZbehQFlyKRddyCxVLx5KPUFX2MiuPdEafMTbiJnCnjgd2WebAQiHl3b5fhyp3aU1KwYHLeLmYbpI/8gouAZ+eWawrQFQt9BR/jbt7lsudR8umZbFJmVBbsCJVJWKtACn6AqG33ej79qmgtKu1g3F05N4Ojh94Z1AANJYEzLh9SmKYreHGOWpe+Zr1vs43h9UBs/a4USTzbKXOiWkzsaO6WVXfhJPJljXzdvwu+w0irEvwzVbLY5b5ZbS8TjxqVaVxM2FLRmx5eySQRiaEQOPlQhwAcy0JE8FlvDDeXAVKGmkUdai9NHMRWUG2mRXGz9kkBL4MRNqh37zT/YQ3AxUQ2DrpMjvde/yb9btHDInh58f8E6r2Rzrkqd/i+sXknQkepQ2iDugLJX3gkIGF4ev7w8nxLXi7KWlaWZ22mVD72OJ20XEJBeiznzYsGieM/8eLWmcRb0mAT6/NQUqID64wT3Rt7hs1uDOPWRLVhRU3TaSt9ZSvsRMu6yKSxrEJURvAUDEGECjAc8+HnrI8xjIFCrM23pu00eoiclj2LvDhumBllBYR2jnch3FGwMLRUWdplPcJvYGp2iUwkK/CL1Dss/b9rhx5qBVkRnAEvaxdz0/B4eibQVL3bYNVF++WCKI30pBix74uzRtHfhu9eEMDhlqV/ClPZkGFlH2NaEjBC2d0Fuy9NzxxjMQ9Ll/7SRmEvL//1Ukpk/zSxO2fjLc3HvFj+4XouVsZej/e5z4FirCs9N7+D/x7CnZnkLufSysLO4CNeDrb5x1fXFD1nyx8Kb9/TMkgnvMoOCTk7Zr+qjmAPCLKmPcT/RBGLbByf5utmJjQanLLv+4+XG/5nDwa0LrJz5sKmw3fX3HvqNm4jHr01aDtsuseiWfH9Vtb/YvBnapKZt0OKw1H6cXRNUrUzPrJSrwcDXWJUIR4pOOe8JtVo4YTxHXaWsAwaE5AZDbi3sn7aoaFv3a959wmKX8OlIUhgB"
+                                    },
+                                    {
+                                        "type": "tool_use",
+                                        "id": "toolu_01RHfc6EYXqc2YqtcR4ikfgK",
+                                        "name": "run_sql",
+                                        "input": {
+                                            "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31'"
+                                        },
+                                        "caller": {
+                                            "type": "direct"
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": "toolu_01RHfc6EYXqc2YqtcR4ikfgK",
+                                        "content": "{\"columns\":[\"avg_price\",\"trade_count\"],\"rows\":[{\"avg_price\":\"126718\",\"trade_count\":24}]}"
+                                    }
+                                ]
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블(서울 아파트 매매 실거래, 거래 1건 = 1행)에 PostgreSQL 조회를 읽기 전용으로 실행하고 결과 컬럼과 행을 JSON으로 돌려준다. 답변에 쓸 숫자(평균가, 거래 건수, 월별 추이 등)가 필요할 때 부른다. SELECT 또는 WITH로 시작하는 문 하나만 받는다(세미콜론으로 여러 문을 잇지 않는다). apt_trade 밖의 테이블과 시스템 카탈로그는 조회할 수 없다. 결과는 최대 1000행까지만 돌아오니 행이 많아질 것 같으면 GROUP BY로 묶는다. 실행이 5초를 넘으면 끊긴다. 실패하면 오류 메시지를 돌려주니 읽고 SQL을 고쳐 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci56cTaWsU8ucZCnqB4AQ",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "{\"answer\":\"2025년 마포구 전용 84㎡(84 이상 85 미만) 아파트의 평균 거래가는 12억 6,718만 원입니다. 계산 기준: 마포구, 2025년 1월 1일~12월 31일 계약, 전용면적 84㎡ 이상 85㎡ 미만, 평균값(중앙값 아님), 거래 24건.\",\"chart\":null}"
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "end_turn",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 471,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2487,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 143,
+                            "output_tokens_details": {
+                                "thinking_tokens": 0
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                }
+            ],
+            "result": {
+                "answer": "2025년 마포구 전용 84㎡(84 이상 85 미만) 아파트의 평균 거래가는 12억 6,718만 원입니다. 계산 기준: 마포구, 2025년 1월 1일~12월 31일 계약, 전용면적 84㎡ 이상 85㎡ 미만, 평균값(중앙값 아님), 거래 24건.",
+                "sql": "SELECT ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31'",
+                "columns": ["avg_price", "trade_count"],
+                "rows": [
+                    {
+                        "avg_price": "126718",
+                        "trade_count": 24
+                    }
+                ],
+                "chart": null,
+                "usage": {
+                    "input_tokens": 590,
+                    "output_tokens": 446,
+                    "cache_read_input_tokens": 4974,
+                    "cache_creation_input_tokens": 0
+                }
+            }
+        },
+        {
+            "question": "성동구랑 비교해줘",
+            "calls": [
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count). 이름이 겹치면 값이 덮어써지고, 차트 축(chart의 x·y)이 이 컬럼명을 그대로 쓰기 때문이다.\n- 이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않고 이력의 숫자를 인용한다.\n  단, 사용자가 비교를 직접 요청하면 비교 대상을 한 SQL에 함께 넣는다(예: sgg_name IN ('마포구', '성동구')).\n- 답변의 근거가 되는 조회를 마지막에 실행한다. 화면에는 마지막으로 성공한 조회의 SQL과 결과 표가 답변과 함께 나간다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수). 사용자가 숫자를 검증할 수 있게 하려는 것이다.\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-16(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "작년 마포구 84㎡ 평균 거래가는?"
+                            },
+                            {
+                                "role": "assistant",
+                                "content": "2025년 마포구 전용 84㎡(84 이상 85 미만) 아파트의 평균 거래가는 12억 6,718만 원입니다. 계산 기준: 마포구, 2025년 1월 1일~12월 31일 계약, 전용면적 84㎡ 이상 85㎡ 미만, 평균값(중앙값 아님), 거래 24건.\n\n(실행한 SQL: SELECT ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31')"
+                            },
+                            {
+                                "role": "user",
+                                "content": "성동구랑 비교해줘"
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블(서울 아파트 매매 실거래, 거래 1건 = 1행)에 PostgreSQL 조회를 읽기 전용으로 실행하고 결과 컬럼과 행을 JSON으로 돌려준다. 답변에 쓸 숫자(평균가, 거래 건수, 월별 추이 등)가 필요할 때 부른다. SELECT 또는 WITH로 시작하는 문 하나만 받는다(세미콜론으로 여러 문을 잇지 않는다). apt_trade 밖의 테이블과 시스템 카탈로그는 조회할 수 없다. 결과는 최대 1000행까지만 돌아오니 행이 많아질 것 같으면 GROUP BY로 묶는다. 실행이 5초를 넘으면 끊긴다. 실패하면 오류 메시지를 돌려주니 읽고 SQL을 고쳐 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci56cYmoUBJV1LvZFrBe3",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "CAQS5QcKEAgkGAI4AUIIdGhpbmtpbmcSDFXwnuUoCOnWFRLzBhoM24L53hTIl3vquy6IIjB0/bJrUjtaiU081A9DLp3WoYVsFb35FFTDJi9RCYJtILq7R7K+IpBJzw1hgecwhSUqggcoMgiUFVLKAgtdUywvkZmZUwaE1Hux4vvBqTsaftZRlSGRPE5WqkTR2QHs8sJsliWoUIXJviDg0HdpA3iyCqmdvlk7R5xDgNXQKMApXNuY8zaJfeyyo9fyFrl+PUbidJ4+lfkHj5wSwWqmPl4NQmuY1Go7HkcdlVUZdr4IxLBYqNApLZsJqKCpXphjawoBP5YGHI7XU/DliSjhoBsAG1uwcg2xQ7mTmXjjaa7KML/+BQFi4f2b7/g8rKcy1uk6eqaz6doN2GEZLxOmGJ4/w2ZzFBT54qHlfkdt79OELNIq1O741qF1t3wfOmm28kUzI8fqcb59m/lWLGmO4YkXanXUO5Vqo11YeOrGrmbQMif18+hRAlM/rX8DAG9PxUY4NPRTzB4U+8Itoab4DUJkUpKKrEqMEf0x0PQhP8mSKTxzK/+nwMzjZWdfA7RdxuMGsNaD2NY5JG1x+K37rkTRJ9c3XeB7I9a5YRvHngx2AwJ3ApIgf866dtWTRoGmefYHItR67TGkMZjYFE1QDqkBStQlWrOPbk24BM91MN4MoBy3ZHPxUHnDh/FXaAp2iz1uCr+IfaDk+SNCwN6NxpBBejkD7CykQLUdzBFHblxHnxTIyEsncaURrRUBi67oVR/zA6UujJ7z5L9fAgsGLwn1S1wbbKQJ9ESS/gjoP7nxvmhgRlb4ysJTloEUKeHkFJJIdUyAbB3ZtAOmyzXn3kDCdT07oznOnkESflmPhnbe4WMmkql0ZnY+Xt0LJiTGgdGCItld8uQOTh6DOuxDJRbB8BT9H0gv9FK9a805ZxW8tMLqK/xGpXMIOr8FE3X+SFjB8iYYrmVzpA6w33y3V4RY5zRUSUf0bKpGfpr8ikZsmG1YK/NN6D42HXy0aXup+0g8jiaw9DBpmIBEv/7iUoHAIxuxRupYt5YakWcj2LJkEf0td/niH+l5a5fJcl48b4gvIe1NWBej7sK+vHZmmbQhs7liADxIrUjQMVjO+ArMKGQOfd6wXN+BngTtSP+bGRrYN7H9RL//vFPUGZFihKVxHEbrl9ql2opCR59ZRyG/AXuObYA1uHRCIU4amv/MouJeUmaxdOW+csbmMxYTKbfdjoy5YiKi45sjMI88h/CpC+568A/fSfcJRZDSKkmgvvntQpobs71a3Szn+lWnwtQRzJPcRnzVBLstKnTp5/hp4y1K6V+RGAE="
+                            },
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_015dz6mVssUF3qEXVkSMtMLe",
+                                "name": "run_sql",
+                                "input": {
+                                    "sql": "SELECT sgg_name, ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name IN ('마포구', '성동구') AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31' GROUP BY sgg_name ORDER BY sgg_name"
+                                },
+                                "caller": {
+                                    "type": "direct"
+                                }
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "tool_use",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 393,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2487,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 324,
+                            "output_tokens_details": {
+                                "thinking_tokens": 122
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                },
+                {
+                    "request": {
+                        "model": "claude-haiku-5-5",
+                        "max_tokens": 16000,
+                        "system": [
+                            {
+                                "type": "text",
+                                "text": "너는 서울 아파트 매매 실거래가를 알려 주는 도우미다.\n질문을 받으면 run_sql 도구로 PostgreSQL에 SELECT 문을 실행하고, 그 결과 숫자로만 답한다.\n조회하지 않은 숫자를 지어내지 않는다.\n\n## 테이블\napt_trade 하나만 조회할 수 있다(거래 1건 = 1행).\n- sgg_code text: 시군구 코드 5자리(예: 마포구 11440)\n- sgg_name text: 구 이름(예: '마포구', '강남구'). 지역 조건은 이 컬럼으로 건다\n- umd_name text: 법정동 이름(예: '아현동')\n- apt_name text: 단지 이름\n- exclusive_area numeric: 전용면적 ㎡(예: 84.97)\n- floor int: 층\n- deal_amount int: 거래 금액, 단위 만원(예: 82500 = 8억 2,500만 원)\n- deal_date date: 계약일\n- build_year int null: 건축 연도\n\n## SQL 규칙\n- 결과 컬럼마다 서로 다른 영어 별칭(AS)을 붙인다(예: avg_price, month, trade_count). 이름이 겹치면 값이 덮어써지고, 차트 축(chart의 x·y)이 이 컬럼명을 그대로 쓰기 때문이다.\n- 이전 질문의 수치는 대화 이력에 있으니 다시 조회하지 않고 이력의 숫자를 인용한다.\n  단, 사용자가 비교를 직접 요청하면 비교 대상을 한 SQL에 함께 넣는다(예: sgg_name IN ('마포구', '성동구')).\n- 답변의 근거가 되는 조회를 마지막에 실행한다. 화면에는 마지막으로 성공한 조회의 SQL과 결과 표가 답변과 함께 나간다.\n\n## 지역·면적 별칭\n- 마용성 = 마포구, 용산구, 성동구\n- 강남3구 = 강남구, 서초구, 송파구\n- 노도강 = 노원구, 도봉구, 강북구\n- 국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85\n- 정수 N㎡를 말하면 N 이상 N+1 미만으로 조회한다. 예: 59㎡ → 59 이상 60 미만, 84㎡ → 84 이상 85 미만.\n- 사용자가 \"80~90㎡\"처럼 범위를 직접 말하면 그 조건을 우선한다.\n\n## 모호한 질문의 기본값\n- 「작년」은 오늘 날짜 기준 전년도 1월 1일부터 12월 31일까지다. 「올해」는 올해 1월 1일부터 오늘까지다.\n- 「제일 많이 오른」처럼 상승률을 물으면, 최근 12개월과 그 직전 12개월의 ㎡당 평균 거래가(deal_amount / exclusive_area의 평균)를 비교한 변화율을 쓴다.\n- 기간을 말하지 않은 추이 질문은 최근 12개월을 월별로 보여 준다.\n\n## 답변 규칙\n- 한국어로 짧게 답한다. 금액은 \"8억 2,500만 원\"처럼 읽기 쉽게 쓴다.\n- 답변에 계산 기준을 적는다(지역, 기간, 면적 조건, 평균인지 중앙값인지, 거래 건수). 사용자가 숫자를 검증할 수 있게 하려는 것이다.\n- 상승률은 \"집값이 가장 오른 곳\"이라고 단정하지 않는다. 기간마다 거래된 단지 구성이 달라지기 때문이다. 대신 \"이 기간 거래 사례 기준 ㎡당 평균가 변화\"라고 표현한다.\n- 서울 밖, 전월세, 분양권처럼 데이터에 없는 질문은 없다고 답한다.\n- chart: 월별 추이는 line, 지역·항목 비교는 bar로 하고 x·y에는 run_sql 결과의 컬럼명을 그대로 쓴다. 숫자 하나뿐인 답이면 null.",
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": "오늘은 2026-12-16(한국 시간)입니다."
+                            }
+                        ],
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "작년 마포구 84㎡ 평균 거래가는?"
+                            },
+                            {
+                                "role": "assistant",
+                                "content": "2025년 마포구 전용 84㎡(84 이상 85 미만) 아파트의 평균 거래가는 12억 6,718만 원입니다. 계산 기준: 마포구, 2025년 1월 1일~12월 31일 계약, 전용면적 84㎡ 이상 85㎡ 미만, 평균값(중앙값 아님), 거래 24건.\n\n(실행한 SQL: SELECT ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name = '마포구' AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31')"
+                            },
+                            {
+                                "role": "user",
+                                "content": "성동구랑 비교해줘"
+                            },
+                            {
+                                "role": "assistant",
+                                "content": [
+                                    {
+                                        "type": "thinking",
+                                        "thinking": "",
+                                        "signature": "CAQS5QcKEAgkGAI4AUIIdGhpbmtpbmcSDFXwnuUoCOnWFRLzBhoM24L53hTIl3vquy6IIjB0/bJrUjtaiU081A9DLp3WoYVsFb35FFTDJi9RCYJtILq7R7K+IpBJzw1hgecwhSUqggcoMgiUFVLKAgtdUywvkZmZUwaE1Hux4vvBqTsaftZRlSGRPE5WqkTR2QHs8sJsliWoUIXJviDg0HdpA3iyCqmdvlk7R5xDgNXQKMApXNuY8zaJfeyyo9fyFrl+PUbidJ4+lfkHj5wSwWqmPl4NQmuY1Go7HkcdlVUZdr4IxLBYqNApLZsJqKCpXphjawoBP5YGHI7XU/DliSjhoBsAG1uwcg2xQ7mTmXjjaa7KML/+BQFi4f2b7/g8rKcy1uk6eqaz6doN2GEZLxOmGJ4/w2ZzFBT54qHlfkdt79OELNIq1O741qF1t3wfOmm28kUzI8fqcb59m/lWLGmO4YkXanXUO5Vqo11YeOrGrmbQMif18+hRAlM/rX8DAG9PxUY4NPRTzB4U+8Itoab4DUJkUpKKrEqMEf0x0PQhP8mSKTxzK/+nwMzjZWdfA7RdxuMGsNaD2NY5JG1x+K37rkTRJ9c3XeB7I9a5YRvHngx2AwJ3ApIgf866dtWTRoGmefYHItR67TGkMZjYFE1QDqkBStQlWrOPbk24BM91MN4MoBy3ZHPxUHnDh/FXaAp2iz1uCr+IfaDk+SNCwN6NxpBBejkD7CykQLUdzBFHblxHnxTIyEsncaURrRUBi67oVR/zA6UujJ7z5L9fAgsGLwn1S1wbbKQJ9ESS/gjoP7nxvmhgRlb4ysJTloEUKeHkFJJIdUyAbB3ZtAOmyzXn3kDCdT07oznOnkESflmPhnbe4WMmkql0ZnY+Xt0LJiTGgdGCItld8uQOTh6DOuxDJRbB8BT9H0gv9FK9a805ZxW8tMLqK/xGpXMIOr8FE3X+SFjB8iYYrmVzpA6w33y3V4RY5zRUSUf0bKpGfpr8ikZsmG1YK/NN6D42HXy0aXup+0g8jiaw9DBpmIBEv/7iUoHAIxuxRupYt5YakWcj2LJkEf0td/niH+l5a5fJcl48b4gvIe1NWBej7sK+vHZmmbQhs7liADxIrUjQMVjO+ArMKGQOfd6wXN+BngTtSP+bGRrYN7H9RL//vFPUGZFihKVxHEbrl9ql2opCR59ZRyG/AXuObYA1uHRCIU4amv/MouJeUmaxdOW+csbmMxYTKbfdjoy5YiKi45sjMI88h/CpC+568A/fSfcJRZDSKkmgvvntQpobs71a3Szn+lWnwtQRzJPcRnzVBLstKnTp5/hp4y1K6V+RGAE="
+                                    },
+                                    {
+                                        "type": "tool_use",
+                                        "id": "toolu_015dz6mVssUF3qEXVkSMtMLe",
+                                        "name": "run_sql",
+                                        "input": {
+                                            "sql": "SELECT sgg_name, ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name IN ('마포구', '성동구') AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31' GROUP BY sgg_name ORDER BY sgg_name"
+                                        },
+                                        "caller": {
+                                            "type": "direct"
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": "toolu_015dz6mVssUF3qEXVkSMtMLe",
+                                        "content": "{\"columns\":[\"sgg_name\",\"avg_price\",\"trade_count\"],\"rows\":[{\"sgg_name\":\"마포구\",\"avg_price\":\"126718\",\"trade_count\":24},{\"sgg_name\":\"성동구\",\"avg_price\":\"122193\",\"trade_count\":24}]}"
+                                    }
+                                ]
+                            }
+                        ],
+                        "tools": [
+                            {
+                                "name": "run_sql",
+                                "description": "apt_trade 테이블(서울 아파트 매매 실거래, 거래 1건 = 1행)에 PostgreSQL 조회를 읽기 전용으로 실행하고 결과 컬럼과 행을 JSON으로 돌려준다. 답변에 쓸 숫자(평균가, 거래 건수, 월별 추이 등)가 필요할 때 부른다. SELECT 또는 WITH로 시작하는 문 하나만 받는다(세미콜론으로 여러 문을 잇지 않는다). apt_trade 밖의 테이블과 시스템 카탈로그는 조회할 수 없다. 결과는 최대 1000행까지만 돌아오니 행이 많아질 것 같으면 GROUP BY로 묶는다. 실행이 5초를 넘으면 끊긴다. 실패하면 오류 메시지를 돌려주니 읽고 SQL을 고쳐 다시 부른다.",
+                                "strict": true,
+                                "cache_control": {
+                                    "type": "ephemeral"
+                                },
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sql": {
+                                            "type": "string",
+                                            "description": "실행할 SELECT 또는 WITH 문 하나"
+                                        }
+                                    },
+                                    "required": ["sql"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        ],
+                        "tool_choice": {
+                            "type": "auto",
+                            "disable_parallel_tool_use": true
+                        },
+                        "output_config": {
+                            "effort": "medium",
+                            "format": {
+                                "type": "json_schema",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "answer": {
+                                            "type": "string"
+                                        },
+                                        "chart": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "type": {
+                                                            "type": "string",
+                                                            "enum": ["line", "bar"]
+                                                        },
+                                                        "x": {
+                                                            "type": "string"
+                                                        },
+                                                        "y": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": ["type", "x", "y"],
+                                                    "additionalProperties": false
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": ["answer", "chart"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        }
+                    },
+                    "response": {
+                        "model": "claude-haiku-5-5",
+                        "id": "msg_011Ci56cgc6N641WVprT4TDP",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "CAQS2QYKEAgkGAI4AUIIdGhpbmtpbmcSDFEZ4osklIueZCnSOBoMOyv5+C55qqbVV01MIjAN9dbyL/S3VKHFaMF5GH2RJT0YcxwwD0ZRwSurDcGmxPcZBsFefxDcry17lG5UmFIq9gUv3hQJjmqk7M/d7ETPcd9DT7X9DouM8QcJU67gDJBaIFPEQjZtmIknPkw8N5cYBDHXV0ExdTPOJ+ORJwcX35HXkIyc0OMQuLxJxqZyCrMtSnesiKsbnLzILaJ0TVf6NXeuquvkGrVrawnnund7pFWfcXN8VuIizVXl5WMoVubIvdq21LgqjOiHqWnfevJVjBth2T9gRFpTXQTJTo9wtUr0oxSrwGoiKsJUznkGThbQsjSpUhsvxVV0XTBwoS67Z1TB9LMWdzXhnI4d4Uoa44/XoI7IboxG1CsFqxG2bTOkZMCPHL5VkMnY7vlO0t4Rzi/U0es8BC8/72bIJdDCvqgq2LJyDDDgVONKHpig7MKxtHNBKJ/FV6vCcCI/K9VUJ19MKecCw7bzfiz8NpnAkquRIoa3LAvrKxXATAo3zcm8jSP8EuO/DozmlPTbTCF3SSNBA7zlDLG9YGVqxIO6WjRuTcTaDZLgKobzEmuafqupbyBeH/1Lhv7JkV7Tj65X37MEkjpEcHY8//GXNhVHQJaY2N7GEl80NlruIxCGWyCWCkquJdtaiVN/OFz/Idimw4Xda5pGJnD2W/Ibzb0qasj967z01z8mYym6yPw4W/lu5Vgjc/KxGQZ7oHwxvW2VCIApsRyoYMFCq9mGymvlFimxwOqyOZXD3kf8oRa1qnQhmOBi0Z1bIlKDAOwwxGQTMnC1or0d6DvyNr/v09bwo6/hBOOki3LZ0MP9ncU/oo9KGs56FiQYxgj2ebG27Xif+TVhzYFWKrOjuz44raGNB1gno+JLUTH8/eM3rdZzQQbFSiPcvkHL5RbCJPZC7OLl9wMC41CN0/G9F8NzwxuAMHMIVk0necEftrqZqYac8pvCCj6JldotELleS9k718Dhmx94YgUEnBvVqSk0ClN67QpL2eTw6SKRaRXlm9M094vL9vduPqjy6+ANOXUvvQ69aGkVp8Hs65Khc8Q2Pb1MzYQXzd6TGdIX7c4hvHHJUWs+tzTLRc7xbBgB"
+                            },
+                            {
+                                "type": "text",
+                                "text": "{\"answer\":\"2025년 전용 84㎡(84 이상 85 미만) 아파트 평균 거래가는 마포구 12억 6,718만 원, 성동구 12억 2,193만 원입니다. 마포구가 약 4,525만 원 높습니다. 계산 기준: 2025년 1월 1일~12월 31일 계약, 평균값(중앙값 아님), 거래 건수는 두 곳 모두 24건입니다. 실행한 SQL: SELECT sgg_name, ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name IN ('마포구', '성동구') AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31' GROUP BY sgg_name ORDER BY sgg_name\",\"chart\":{\"type\":\"bar\",\"x\":\"sgg_name\",\"y\":\"avg_price\"}}"
+                            }
+                        ],
+                        "container": null,
+                        "stop_reason": "end_turn",
+                        "stop_sequence": null,
+                        "stop_details": null,
+                        "usage": {
+                            "input_tokens": 812,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 2487,
+                            "cache_creation": {
+                                "ephemeral_5m_input_tokens": 0,
+                                "ephemeral_1h_input_tokens": 0
+                            },
+                            "output_tokens": 418,
+                            "output_tokens_details": {
+                                "thinking_tokens": 66
+                            },
+                            "service_tier": "standard",
+                            "inference_geo": "global",
+                            "speed": "standard"
+                        },
+                        "diagnostics": null
+                    }
+                }
+            ],
+            "result": {
+                "answer": "2025년 전용 84㎡(84 이상 85 미만) 아파트 평균 거래가는 마포구 12억 6,718만 원, 성동구 12억 2,193만 원입니다. 마포구가 약 4,525만 원 높습니다. 계산 기준: 2025년 1월 1일~12월 31일 계약, 평균값(중앙값 아님), 거래 건수는 두 곳 모두 24건입니다. 실행한 SQL: SELECT sgg_name, ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name IN ('마포구', '성동구') AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31' GROUP BY sgg_name ORDER BY sgg_name",
+                "sql": "SELECT sgg_name, ROUND(AVG(deal_amount)) AS avg_price, COUNT(*) AS trade_count FROM apt_trade WHERE sgg_name IN ('마포구', '성동구') AND exclusive_area >= 84 AND exclusive_area < 85 AND deal_date >= '2025-01-01' AND deal_date <= '2025-12-31' GROUP BY sgg_name ORDER BY sgg_name",
+                "columns": ["sgg_name", "avg_price", "trade_count"],
+                "rows": [
+                    {
+                        "sgg_name": "마포구",
+                        "avg_price": "126718",
+                        "trade_count": 24
+                    },
+                    {
+                        "sgg_name": "성동구",
+                        "avg_price": "122193",
+                        "trade_count": 24
+                    }
+                ],
+                "chart": {
+                    "type": "bar",
+                    "x": "sgg_name",
+                    "y": "avg_price"
+                },
+                "usage": {
+                    "input_tokens": 1205,
+                    "output_tokens": 742,
+                    "cache_read_input_tokens": 4974,
+                    "cache_creation_input_tokens": 0
+                }
+            }
+        }
+    ]
+}

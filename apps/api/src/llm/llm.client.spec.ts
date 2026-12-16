@@ -53,6 +53,24 @@ describe('ClaudeLlmClient', () => {
         });
     });
 
+    it('run_sql 설명에 하는 일·쓸 때·제약(문 하나, apt_trade만, 1000행, 5초)·오류 시 행동을 적는다', async () => {
+        const { params } = await sendAndCapture();
+        const tool = params.tools?.[0] as Anthropic.Tool;
+
+        for (const word of [
+            'apt_trade',
+            'SELECT',
+            'WITH',
+            '세미콜론',
+            '1000행',
+            'GROUP BY',
+            '5초',
+            '고쳐',
+        ]) {
+            expect(tool.description).toContain(word);
+        }
+    });
+
     it('도구 정의 끝에 캐시 경계(cache_control)를 단다', async () => {
         const { params } = await sendAndCapture();
 
