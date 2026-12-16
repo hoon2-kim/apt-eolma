@@ -9,11 +9,50 @@
  * 대응된 값으로 만든 행들이 정답 행들과 같으면 맞다(생성 결과에 남는 컬럼은 허용).
  * 예: 정답 (sgg_name, cnt) ↔ 생성 (건수, 구, 평균가) → 구→sgg_name, 건수→cnt로 대응되면 맞음.
  */
+import { FALLBACK_ANSWER, type AskResult } from '../chat/chat.service';
 import type { QueryResult } from '../sql/trade-query.repository';
 
 export interface CompareOptions {
     /** true면 행 순서까지 같아야 한다(순위·추이 질문). 기본은 순서를 보지 않는다. */
     ordered?: boolean;
+}
+
+/**
+ * 턴 상태 다섯 가지. gradeTurn은 앞의 셋을 정하고,
+ * error(ask가 예외를 던짐)·skipped(앞 턴 오류로 묻지 않음)는 평가 명령이 붙인다.
+ */
+export type TurnStatus = 'correct' | 'wrong' | 'review' | 'error' | 'skipped';
+
+export interface GradeTarget extends CompareOptions {
+    /** 정답 SQL 결과. 답할 수 없음 유형의 턴은 정답 SQL이 없어 null이다. */
+    gold: QueryResult | null;
+}
+
+/**
+ * 턴 하나의 상태를 정한다.
+ *   답할 수 있는 턴: 안내 응답(sql: null) → wrong, 아니면 결과 비교로 correct·wrong.
+ *   답할 수 없음 턴: 고정 안내 응답 → correct, 그 밖은 모두 review(사람이 판정).
+ * 답할 수 없음 턴을 결과·숫자로 자동 판정하지 않는 이유: 0행에 숫자 없는 답도
+ * 「반드시 오릅니다」 같은 틀린 단정일 수 있고, [{ count: 0 }] + 「없습니다」는 맞는 거절일 수 있다.
+ * 거절 표현 정규식을 넣으면 이 둘을 반대로 잡기 쉬워 사람에게 넘긴다.
+ */
+export function gradeTurn(
+    target: GradeTarget,
+    response: Pick<AskResult, 'answer' | 'sql' | 'columns' | 'rows'>,
+): 'correct' | 'wrong' | 'review' {
+    if (target.gold === null) {
+        const isFallback = response.sql === null && response.answer === FALLBACK_ANSWER;
+
+        return isFallback ? 'correct' : 'review';
+    }
+
+    if (response.sql === null) {
+        return 'wrong';
+    }
+
+    const same = compareResults(target.gold, response, { ordered: target.ordered });
+
+    return same ? 'correct' : 'wrong';
 }
 
 /**
@@ -152,7 +191,7 @@ function valueEquals(goldValue: unknown, actualValue: unknown): boolean {
 }
 
 /** JS 숫자이거나 숫자 문자열이면 숫자로, 아니면 null. Number('')가 0이 되는 것을 막으려고 정규식으로 본다. */
-function toNumber(value: unknown): number | null {
+export function toNumber(value: unknown): number | null {
     if (typeof value === 'number') {
         return Number.isFinite(value) ? value : null;
     }

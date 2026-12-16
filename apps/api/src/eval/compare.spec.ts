@@ -1,4 +1,61 @@
-import { compareResults } from './compare';
+import { FALLBACK_ANSWER } from '../chat/chat.service';
+import { compareResults, gradeTurn } from './compare';
+
+describe('gradeTurn', () => {
+    const gold = { columns: ['cnt'], rows: [{ cnt: 24 }] };
+    const fallback = { answer: FALLBACK_ANSWER, sql: null, columns: [], rows: [] };
+
+    describe('답할 수 있는 턴', () => {
+        it('안내 응답이면 wrong이다', () => {
+            expect(gradeTurn({ gold }, fallback)).toBe('wrong');
+        });
+
+        it('결과가 정답과 같으면 correct, 다르면 wrong이다', () => {
+            const answered = (cnt: number) => ({
+                answer: `${cnt}건입니다.`,
+                sql: 'select count(*) as cnt from apt_trade',
+                columns: ['cnt'],
+                rows: [{ cnt }],
+            });
+
+            expect(gradeTurn({ gold }, answered(24))).toBe('correct');
+            expect(gradeTurn({ gold }, answered(25))).toBe('wrong');
+        });
+
+        it('ordered를 비교에 넘긴다', () => {
+            const ordered = { columns: ['v'], rows: [{ v: 1 }, { v: 2 }] };
+            const response = {
+                answer: '순위입니다.',
+                sql: 'select 1',
+                columns: ['v'],
+                rows: [{ v: 2 }, { v: 1 }],
+            };
+
+            expect(gradeTurn({ gold: ordered, ordered: true }, response)).toBe('wrong');
+            expect(gradeTurn({ gold: ordered }, response)).toBe('correct');
+        });
+    });
+
+    describe('답할 수 없음 턴', () => {
+        it('고정 안내 응답이면 correct다', () => {
+            expect(gradeTurn({ gold: null }, fallback)).toBe('correct');
+        });
+
+        it.each([
+            ['0행 + 숫자 없는 단정', { answer: '반드시 상승합니다.', columns: ['x'], rows: [] }],
+            [
+                '[{ count: 0 }] + 데이터가 없습니다',
+                { answer: '데이터가 없습니다.', columns: ['count'], rows: [{ count: 0 }] },
+            ],
+            [
+                '값이 있는 행',
+                { answer: '평균 5억입니다.', columns: ['avg'], rows: [{ avg: 50000 }] },
+            ],
+        ])('%s → review다(사람이 판정)', (_name, response) => {
+            expect(gradeTurn({ gold: null }, { ...response, sql: 'select 1' })).toBe('review');
+        });
+    });
+});
 
 describe('compareResults', () => {
     const gold = {

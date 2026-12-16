@@ -8,7 +8,8 @@ SPEC: docs/SPEC.md · ① 작업 기록: docs/archive/TASKS-1-text-to-sql.md (T1
 - [x] T20 R14 실행 결과 비교 `src/eval/compare.ts` (`compareResults`) — 끝 조건: R14 검증 칸의 `compareResults` 단위 테스트 전부(컬럼명·순서 다름, 여분·부족 컬럼, 행 수, 정수 정답 2025↔2026·1000↔1004 → 틀림, 소수 정답 0.4%·0.6% 경계, 소수 정답과 반올림한 생성 값, 날짜·시각 문자열, `ordered`, 중복 행) 통과, `./check.sh` 통과
   - 메모: 컬럼 대응은 정답 컬럼마다 생성 컬럼 후보를 고르는 전수 탐색으로 한다(컬럼이 보통 5개 안이라 충분하다). 후보는 정렬한 값 목록이 같은 컬럼으로 먼저 좁힌다. 정수·소수 구분은 정답 값 쪽만 본다(JS 정수 또는 소수점 없는 숫자 문자열이면 정수).
   - 메모: 행 대응(비순서)은 탐욕 매칭이다. 오차 범위 값이 여러 행에 겹쳐 오판이 나오면 이분 매칭으로 바꾼다.
-- [ ] T21 R15·R14 답변 숫자 일치 `src/eval/answer-numbers.ts` (`matchAnswerNumbers`)와 턴 상태 `gradeTurn`(compare.ts) — 끝 조건: R15 검증 칸의 단위 테스트 전부(형식별 뽑기·만원 변환, 빼는 숫자, `15억`·`16억` 반올림 경계, `%`와 비율, `unmatched`·`matched: false`, 숫자 없는 답 → `matched: null`)와 R14의 `gradeTurn` 단위 테스트 전부(답할 수 있는 턴의 안내 응답 → `wrong` / 답할 수 없음: 안내 응답 → `correct`, 그 밖(0행 + 숫자 없는 단정, `[{ count: 0 }]` + 「데이터가 없습니다」, 값이 있는 행) → 모두 `review`) 통과, `./check.sh` 통과
+- [x] T21 R15·R14 답변 숫자 일치 `src/eval/answer-numbers.ts` (`matchAnswerNumbers`)와 턴 상태 `gradeTurn`(compare.ts) — 끝 조건: R15 검증 칸의 단위 테스트 전부(형식별 뽑기·만원 변환, 빼는 숫자, `15억`·`16억` 반올림 경계, `%`와 비율, `unmatched`·`matched: false`, 숫자 없는 답 → `matched: null`)와 R14의 `gradeTurn` 단위 테스트 전부(답할 수 있는 턴의 안내 응답 → `wrong` / 답할 수 없음: 안내 응답 → `correct`, 그 밖(0행 + 숫자 없는 단정, `[{ count: 0 }]` + 「데이터가 없습니다」, 값이 있는 행) → 모두 `review`) 통과, `./check.sh` 통과
+  - 메모: SPEC의 빼는 숫자 목록만 따랐다. 그래서 국평 답변의 「(84 이상 85 미만)」에서 85가 `unmatched`로 잡혀 국평 답이 대부분 `matched: false`가 될 수 있다. T31 결과를 보고 면적 범위를 뺄지 정한다.
 - [ ] T22 R17 비용 계산 `src/eval/pricing.ts` (`costOf`) — 단가는 공식 가격표(claude-api 스킬 또는 문서)에서 Haiku 5.5·Sonnet 5.5 값을 옮기고 출처 날짜를 주석에 적는다. 끝 조건: 토큰 4종 → 비용 단위 테스트, 단가 없는 모델 → 오류 단위 테스트 통과, `./check.sh` 통과
 
 ## PR 2: feat/eval-runner — 평가 실행
