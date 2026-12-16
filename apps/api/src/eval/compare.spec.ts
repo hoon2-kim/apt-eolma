@@ -168,6 +168,13 @@ describe('compareResults', () => {
         expect(compareResults(goldResult, actual)).toBe(true);
     });
 
+    it('시간대 없는 timestamp 문자열(공백으로 시각을 붙임)도 날짜로 맞춰 비교한다', () => {
+        const goldResult = { columns: ['m'], rows: [{ m: '2026-01-01' }] };
+        const actual = { columns: ['m'], rows: [{ m: '2026-01-01 00:00:00' }] };
+
+        expect(compareResults(goldResult, actual)).toBe(true);
+    });
+
     describe('시각 값(Date): date_trunc 같은 timestamptz 결과는 pg가 JS Date로 준다', () => {
         const month = new Date('2026-01-01T00:00:00.000Z');
 

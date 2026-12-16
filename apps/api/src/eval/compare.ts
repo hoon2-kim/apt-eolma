@@ -68,8 +68,11 @@ const INTEGER_TEXT = /^-?\d+$/;
 /** 소수점 있는 숫자 문자열. pg의 avg·numeric 나눗셈 결과 모양이다. */
 const DECIMAL_TEXT = /^-?\d+\.\d+$/;
 
-/** `2026-01-01` 또는 `2026-01-01T00:00:00.000Z`. 앞 10글자(YYYY-MM-DD)만 비교한다. */
-const DATE_TEXT = /^\d{4}-\d{2}-\d{2}(T|$)/;
+/**
+ * `2026-01-01`, `2026-01-01T00:00:00.000Z`(Date를 JSON으로 바꾼 값), `2026-01-01 00:00:00`(시간대 없는 timestamp).
+ * 앞 10글자(YYYY-MM-DD)만 비교한다.
+ */
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}([T ]|$)/;
 
 export function compareResults(
     gold: QueryResult,
