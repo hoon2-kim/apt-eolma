@@ -29,6 +29,19 @@ describe('matchAnswerNumbers', () => {
         expect(numbersOf(answer)).toEqual([]);
     });
 
+    it.each([
+        ['월', '2025년 1~6월 평균은 15억입니다.'],
+        ['일', '3월 1~3일 거래는 15억입니다.'],
+    ])('범위 앞 숫자도 N%s로 보고 뺀다', (_unit, answer) => {
+        expect(numbersOf(answer)).toEqual([150000]);
+    });
+
+    it('질문 숫자와 「억」 앞 숫자만 같은 금액은 빼지 않는다', () => {
+        expect(numbersOf('평균 3억 2,000만 원입니다.', '최근 3개월 강남구 평균 거래가는?')).toEqual(
+            [32000],
+        );
+    });
+
     it('질문에 있는 숫자는 뺀다', () => {
         expect(numbersOf('10억 넘는 거래는 7건입니다.', '10억 넘는 거래 몇 건이야?')).toEqual([7]);
     });
@@ -46,6 +59,7 @@ describe('matchAnswerNumbers', () => {
     it('%는 비율 값 v와 v×100 둘 다 대조한다', () => {
         expect(matchAnswerNumbers('5.2% 올랐습니다.', '', [{ rate: 0.052 }]).matched).toBe(true);
         expect(matchAnswerNumbers('5.2% 올랐습니다.', '', [{ rate: '5.2' }]).matched).toBe(true);
+        expect(matchAnswerNumbers('5.2% 올랐습니다.', '', [{ rate: 0.061 }]).matched).toBe(false);
     });
 
     it('rows에 없는 숫자는 unmatched에 들어가고 matched는 false다', () => {

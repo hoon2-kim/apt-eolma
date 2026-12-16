@@ -13,7 +13,7 @@ SPEC: docs/SPEC.md · ① 작업 기록: docs/archive/TASKS-1-text-to-sql.md (T1
 - [x] T22 R17 비용 계산 `src/eval/pricing.ts` (`costOf`) — 단가는 공식 가격표(claude-api 스킬 또는 문서)에서 Haiku 5.5·Sonnet 5.5 값을 옮기고 출처 날짜를 주석에 적는다. 끝 조건: 토큰 4종 → 비용 단위 테스트, 단가 없는 모델 → 오류 단위 테스트 통과, `./check.sh` 통과
 - [x] T35 R14 시각 값(`Date`) 비교 `compare.ts` — `date_trunc`는 timestamptz라 pg가 JS `Date`로 준다. 지금은 `String(Date)`로 비교해 같은 달도 `wrong`이 되고, JSON을 거친 다시 채점(ISO 문자열)과 판정이 갈린다. 끝 조건: 정답 `Date` ↔ 생성 `"2026-01-01"` → 맞음, 정답 `"2026-01-01"` ↔ 생성 `Date` → 맞음, `Date`와 그 `toISOString()` 결과의 판정이 같음 단위 테스트 통과, `./check.sh` 통과
   - 메모: `Date`는 `toISOString()`의 앞 10글자로 맞춘다. 개발·테스트 DB 시간대가 UTC(`show timezone` = Etc/UTC)라 하루 밀리지 않는다.
-- [ ] T36 R15 답변 숫자 뽑기 보정 `answer-numbers.ts` — 검토 지적 두 가지와 주석 정리. 끝 조건: 질문 「최근 3개월 …」 + 답변 「3억 2,000만 원」 → `numbers: [32000]`(질문 숫자는 「억」 앞 숫자만이 아니라 뽑은 값 전체로 비교해 금액이 통째로 빠지지 않음), 「1~6월」·「1~3일」의 범위 앞 숫자도 `N월`·`N일`로 빠짐, `%` 비율이 다르면 `matched: false` 단위 테스트 통과, `answer-numbers.ts`·`pricing.ts` 주석의 요구사항 번호 삭제, `./check.sh` 통과
+- [x] T36 R15 답변 숫자 뽑기 보정 `answer-numbers.ts` — 검토 지적 두 가지와 주석 정리. 끝 조건: 질문 「최근 3개월 …」 + 답변 「3억 2,000만 원」 → `numbers: [32000]`(질문 숫자는 「억」 앞 숫자만이 아니라 뽑은 값 전체로 비교해 금액이 통째로 빠지지 않음), 「1~6월」·「1~3일」의 범위 앞 숫자도 `N월`·`N일`로 빠짐, `%` 비율이 다르면 `matched: false` 단위 테스트 통과, `answer-numbers.ts`·`pricing.ts` 주석의 요구사항 번호 삭제, `./check.sh` 통과
   - 메모: 검토에서 나온 사소한 두 가지는 고치지 않는다. 「2025-03」 같은 날짜 표기의 03이 뽑히는 것은 T31 결과를 보고 정한다. 같은 컬럼에 JS 정수와 소수가 섞인 float8 결과를 미리 거르는 단계가 틀리게 보는 것은 numeric 결과(문자열)에서는 생기지 않아 드물다.
 
 ## PR 2: feat/eval-runner — 평가 실행

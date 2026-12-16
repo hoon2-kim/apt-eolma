@@ -28,6 +28,12 @@ export interface AnswerNumbers {
 const NUMBER_TOKEN =
     /(\d[\d,]*(?:\.\d+)?)\s*(?:(억)(?:\s*(\d[\d,]*(?:\.\d+)?)\s*만)?|(만)|(%)|(년|개월|개구|월|일|㎡|평|층))?/g;
 
+/**
+ * 「1~6월」·「1~3일」처럼 범위의 앞 숫자. 뒤 단위를 앞에도 붙여(「1월~6월」) 빼는 숫자로 만든다.
+ * 붙이지 않으면 1이 일반 숫자로 뽑혀 rows에 없다고 잡힌다.
+ */
+const RANGE_START = /(\d+)\s*~\s*(?=\d+\s*(월|일))/g;
+
 /** 질문 속 숫자를 모을 때 쓰는 맨 숫자 */
 const BARE_NUMBER = /\d[\d,]*(?:\.\d+)?/g;
 
@@ -37,7 +43,7 @@ const YEAR_TEXT = /^20\d{2}$/;
 /** 1억 = 10,000만 원. rows의 금액(deal_amount)은 만 원 단위다. */
 const MAN_PER_EOK = 10000;
 
-/** rows 값과의 상대 오차 허용. 답변이 반올림한 숫자라 정답률(R14)의 소수 오차와 같은 0.5%를 쓴다. */
+/** rows 값과의 상대 오차 허용. 답변이 반올림한 숫자라 정답률 채점(compare.ts)의 소수 오차와 같은 0.5%를 쓴다. */
 const RELATIVE_TOLERANCE = 0.005;
 
 interface ExtractedNumber {
@@ -45,8 +51,6 @@ interface ExtractedNumber {
     /** 답변에 쓴 마지막 자릿수의 단위. 15억 → 10000(1억), 15.2억 → 1000, 5.2% → 0.1 */
     unit: number;
     isPercent: boolean;
-    /** 단위를 바꾸기 전 숫자(「10억」의 10). 질문 속 숫자와 비교하는 데 쓴다. */
-    rawValue: number;
 }
 
 export function matchAnswerNumbers(
@@ -54,8 +58,14 @@ export function matchAnswerNumbers(
     question: string,
     rows: Record<string, unknown>[],
 ): AnswerNumbers {
-    const questionNumbers = new Set([...question.matchAll(BARE_NUMBER)].map((m) => parse(m[0])));
-    const extracted = extractNumbers(answer).filter((item) => !questionNumbers.has(item.rawValue));
+    // 질문 속 숫자는 맨 숫자(「84㎡」의 84)와 단위를 바꾼 값(「10억」의 100000)을 모두 모은다.
+    // 답변 숫자는 바꾼 값 전체로 비교한다. 「억」 앞 숫자로만 비교하면 질문 「최근 3개월」 때문에
+    // 답변 「3억 2,000만 원」이 통째로 빠져, 틀린 금액이 「해당 없음」으로 숨는다.
+    const questionNumbers = new Set([
+        ...[...question.matchAll(BARE_NUMBER)].map((m) => parse(m[0])),
+        ...extractNumbers(question).map((item) => item.value),
+    ]);
+    const extracted = extractNumbers(answer).filter((item) => !questionNumbers.has(item.value));
 
     const rowValues = rows.flatMap((row) => Object.values(row).map(toNumber));
     const candidates = rowValues.filter((v): v is number => v !== null);
@@ -70,10 +80,10 @@ export function matchAnswerNumbers(
     return { numbers, unmatched, matched };
 }
 
-function extractNumbers(answer: string): ExtractedNumber[] {
+function extractNumbers(text: string): ExtractedNumber[] {
     const result: ExtractedNumber[] = [];
 
-    for (const match of answer.matchAll(NUMBER_TOKEN)) {
+    for (const match of text.replace(RANGE_START, '$1$2~').matchAll(NUMBER_TOKEN)) {
         const [, raw, eok, manAfterEok, man, percent, excludedUnit] = match;
         const rawValue = parse(raw);
         const isBareYear = !eok && !man && !percent && YEAR_TEXT.test(raw);
@@ -85,14 +95,14 @@ function extractNumbers(answer: string): ExtractedNumber[] {
         if (eok && manAfterEok) {
             const value = rawValue * MAN_PER_EOK + parse(manAfterEok);
 
-            result.push({ value, unit: digitUnit(manAfterEok), isPercent: false, rawValue });
+            result.push({ value, unit: digitUnit(manAfterEok), isPercent: false });
         } else if (eok) {
             const value = rawValue * MAN_PER_EOK;
             const unit = digitUnit(raw) * MAN_PER_EOK;
 
-            result.push({ value, unit, isPercent: false, rawValue });
+            result.push({ value, unit, isPercent: false });
         } else {
-            result.push({ value: rawValue, unit: digitUnit(raw), isPercent: !!percent, rawValue });
+            result.push({ value: rawValue, unit: digitUnit(raw), isPercent: !!percent });
         }
     }
 
