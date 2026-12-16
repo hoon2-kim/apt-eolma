@@ -5,7 +5,6 @@
  *
  * 주의: 운영·공유 DB에 한 번 적용한 뒤에는 이 파일을 고치지 않는다. 이미 적용된 파일은 다시 실행되지 않아서
  *       고쳐도 반영되지 않는다. 바꿀 게 생기면 002_xxx.ts를 새로 만들고 migrate.ts 목록에 추가한다.
- *       (아직 실제 데이터가 없는 지금은 001을 고치고 docker compose down -v로 DB를 새로 만들어도 된다)
  */
 import { Kysely, sql } from 'kysely';
 

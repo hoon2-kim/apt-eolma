@@ -151,11 +151,15 @@ describe('대화 API', () => {
         });
 
         it.each([
-            ['question이 없으면', {}],
-            ['question이 공백뿐이면', { question: '   ' }],
-            ['question이 문자열이 아니면', { question: 123 }],
-            ['question이 500자를 넘으면', { question: '가'.repeat(501) }],
-        ])('%s 400이고 message 행 수는 그대로다', async (_name, body) => {
+            ['question이 없으면', {}, 'question을 입력해 주세요.'],
+            ['question이 공백뿐이면', { question: '   ' }, 'question을 입력해 주세요.'],
+            ['question이 문자열이 아니면', { question: 123 }, 'question을 입력해 주세요.'],
+            [
+                'question이 500자를 넘으면',
+                { question: '가'.repeat(501) },
+                'question은 500자 이하로 입력해 주세요.',
+            ],
+        ])('%s 400이고 message 행 수는 그대로다', async (_name, body, message) => {
             const id = await newConversation();
             const before = await countRows('message');
 
@@ -164,7 +168,7 @@ describe('대화 API', () => {
                 .send(body)
                 .expect(400);
 
-            expect(res.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+            expect(res.body).toEqual({ statusCode: 400, message, error: 'Bad Request' });
             expect(await countRows('message')).toBe(before);
         });
 
@@ -186,7 +190,11 @@ describe('대화 API', () => {
                 .send({ question: '마포구 평균가는?' })
                 .expect(400);
 
-            expect(res.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+            expect(res.body).toEqual({
+                statusCode: 400,
+                message: 'Validation failed (uuid is expected)',
+                error: 'Bad Request',
+            });
             expect(await countRows('message')).toBe(before);
         });
 

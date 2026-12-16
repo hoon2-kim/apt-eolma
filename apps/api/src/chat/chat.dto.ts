@@ -6,6 +6,8 @@
  * 검증이 이 세 줄뿐이라 class-validator 같은 라이브러리는 쓰지 않았다.
  *
  * 500자 제한: 질문이 길수록 입력 토큰(비용)이 늘고, 실거래가 질문은 보통 한두 문장이라 넉넉하다.
+ * 길이는 앞뒤 공백을 지운 질문(실제로 저장·전송되는 값)을 사람이 보는 글자 수로 센다.
+ * question.length는 UTF-16 단위라 이모지 하나를 2자로 세서, 코드 포인트 수([...문자열].length)를 쓴다.
  * 바꾸면 e2e의 경계값(500자 통과 / 501자 거부)도 같이 고친다.
  */
 import { BadRequestException } from '@nestjs/common';
@@ -23,9 +25,12 @@ export function parseAskBody(body: unknown): AskQuestionDto {
         throw new BadRequestException('question을 입력해 주세요.');
     }
 
-    if (question.length > MAX_QUESTION_LENGTH) {
+    const trimmed = question.trim();
+    const length = [...trimmed].length;
+
+    if (length > MAX_QUESTION_LENGTH) {
         throw new BadRequestException(`question은 ${MAX_QUESTION_LENGTH}자 이하로 입력해 주세요.`);
     }
 
-    return { question: question.trim() };
+    return { question: trimmed };
 }

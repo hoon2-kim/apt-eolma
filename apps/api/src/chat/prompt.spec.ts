@@ -21,13 +21,18 @@ describe('buildSystemPrompt', () => {
         ['마용성', ['마포구', '용산구', '성동구']],
         ['강남3구', ['강남구', '서초구', '송파구']],
         ['노도강', ['노원구', '도봉구', '강북구']],
-        ['국평', ['84', '85']],
     ])('별칭 %s의 뜻을 고정 부분에 적는다', (alias, words) => {
         expect(fixed).toContain(alias);
 
         for (const word of words) {
             expect(fixed).toContain(word);
         }
+    });
+
+    it('국평 규칙을 84 이상 85 미만 조건 문장 그대로 적는다', () => {
+        expect(fixed).toContain(
+            '국평 = 전용 84㎡ 전후. exclusive_area >= 84 and exclusive_area < 85',
+        );
     });
 
     it('정수 N㎡는 N 이상 N+1 미만으로 읽고, 사용자가 준 범위를 우선한다고 적는다', () => {
