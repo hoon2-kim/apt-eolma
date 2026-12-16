@@ -1,19 +1,23 @@
 ---
 name: next
-description: docs/TASKS.md에서 아직 안 끝난 첫 작업 하나를 테스트 먼저 방식으로 끝내고 자동 커밋한다. 모든 작업이 끝나면 검토 후 PR을 연다. 스펙 주도 작업의 한 바퀴. 반복하려면 /next를 다시 부르거나 /loop /next로 돌린다.
+description: docs/TASKS.md에서 아직 안 끝난 첫 작업 하나를 테스트 먼저 방식으로 끝내고 자동 커밋·push한다. PR 묶음의 작업이 다 끝나면 검토 후 그 묶음의 PR을 연다. 스펙 주도 작업의 한 바퀴. 반복하려면 /next를 다시 부르거나 /loop /next로 돌린다.
 effort: medium
 disable-model-invocation: true
 ---
 
 # /next: 작업 하나 = 루프 한 바퀴
 
-끄기: 프로젝트 CLAUDE.md에 "자동 커밋 끔"이 있으면 4단계의 커밋을, "자동 PR 끔"이 있으면 5단계의 push·PR을 건너뛰고 제안만 한다.
+끄기: 프로젝트 CLAUDE.md에 "자동 커밋 끔"이 있으면 4단계의 커밋을, "자동 PR 끔"이 있으면 4단계의 push와 5단계의 PR을 건너뛰고 제안만 한다.
 
 ## 1. 고르기
 - docs/TASKS.md와 docs/SPEC.md를 읽는다. 둘 중 하나라도 없으면 멈추고 `/spec`을 먼저 하라고 알린다.
 - 레포 규칙을 먼저 본다. `.github/pull_request_template.md`(또는 `.github/PULL_REQUEST_TEMPLATE/`), `CONTRIBUTING.md`, commitlint 설정(`commitlint.config.*`, `.commitlintrc*`)이 있으면 아래 기본값 대신 그 규칙을 따른다.
-- 보통 `/spec`이 기능 브랜치를 이미 만들어 두었다. 레포 기본 브랜치(`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, 알 수 없으면 main) 위에 있을 때만 `git switch -c <type>/<짧은-영문-설명>`(예: `feat/todo-crud`)으로 만든다.
 - 체크되지 않은 첫 작업 하나만 잡는다. 다른 작업은 건드리지 않는다.
+- 브랜치를 맞춘다. TASKS.md는 PR 묶음(`## PR <n>: <브랜치> — <설명>`)으로 나뉘어 있고, 잡은 작업이 든 묶음의 브랜치에서 일한다. PR 하나는 리뷰어가 한 번에 읽을 수 있는 크기여야 해서 묶음마다 브랜치를 새로 딴다.
+  - 지금 그 브랜치 위면 그대로 간다. 로컬에 있으면 `git switch <브랜치>`.
+  - 없으면 새로 딴다. 앞 묶음의 PR이 머지됐는지 먼저 본다(`gh pr view <앞 브랜치> --json state -q .state`가 `MERGED`). 머지됐으면 기본 브랜치(`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, 알 수 없으면 main)로 가서 `git pull --ff-only` 한 뒤 `git switch -c <브랜치>`.
+  - 앞 PR이 아직 머지되지 않았으면 멈추고 묻는다: 머지를 기다릴지, 앞 브랜치 위에서 딸지(스택 PR, 앞 PR이 머지되면 새 PR의 기준을 기본 브랜치로 바꾼다).
+  - TASKS.md에 묶음 제목이 없으면(예전 형식) 멈추고 묶음으로 나누자고 제안한다.
 - 작업이 SPEC과 맞지 않거나 너무 크면, 고치지 말고 멈춘 뒤 TASKS.md를 어떻게 바꿀지 제안한다.
 
 ## 2. 테스트 먼저
@@ -39,8 +43,9 @@ disable-model-invocation: true
     - type: feat, fix, refactor, test, docs, chore, perf, build, ci
     - scope: 바뀐 앱이나 모듈(모노레포면 api, web, shared). 여러 곳이면 생략한다.
     - 제목은 50자 안팎, "~추가/~수정/~삭제"처럼 끝내고 마침표를 찍지 않는다. 작업 번호(T)와 요구사항 ID(R)는 넣지 않는다. 그 대응은 TASKS.md에 있다.
+  - 커밋한 뒤 `git push -u origin <브랜치>`로 올린다. 작업 하나가 끝날 때마다 원격에도 남아, 다른 곳에서 이어 보거나 PR 전에 진행을 볼 수 있다.
   - 커밋 메시지와 주석에는 코드가 왜 이런지만 쓴다. 요청 내용이나 대화 이야기는 쓰지 않는다.
 - 보고는 세 줄로 한다: 무엇을 했는가 / 검사 결과(명령과 종료 코드) / 커밋 해시와 다음 작업.
 
-## 5. 모든 작업이 끝났을 때
-- TASKS.md에 `[ ]`가 남지 않았으면 [pr.md](pr.md)를 읽고 따른다(review 에이전트 검토 → PR). 머지는 하지 않는다.
+## 5. 묶음이 끝났을 때
+- 지금 묶음에 `[ ]`가 남지 않았으면 [pr.md](pr.md)를 읽고 따른다(review 에이전트 검토 → PR). 머지는 하지 않는다.
