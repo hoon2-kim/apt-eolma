@@ -10,7 +10,7 @@ SPEC: docs/SPEC.md · ① 작업 기록: docs/archive/TASKS-1-text-to-sql.md (T1
   - 메모: 행 대응(비순서)은 탐욕 매칭이다. 오차 범위 값이 여러 행에 겹쳐 오판이 나오면 이분 매칭으로 바꾼다.
 - [x] T21 R15·R14 답변 숫자 일치 `src/eval/answer-numbers.ts` (`matchAnswerNumbers`)와 턴 상태 `gradeTurn`(compare.ts) — 끝 조건: R15 검증 칸의 단위 테스트 전부(형식별 뽑기·만원 변환, 빼는 숫자, `15억`·`16억` 반올림 경계, `%`와 비율, `unmatched`·`matched: false`, 숫자 없는 답 → `matched: null`)와 R14의 `gradeTurn` 단위 테스트 전부(답할 수 있는 턴의 안내 응답 → `wrong` / 답할 수 없음: 안내 응답 → `correct`, 그 밖(0행 + 숫자 없는 단정, `[{ count: 0 }]` + 「데이터가 없습니다」, 값이 있는 행) → 모두 `review`) 통과, `./check.sh` 통과
   - 메모: SPEC의 빼는 숫자 목록만 따랐다. 그래서 국평 답변의 「(84 이상 85 미만)」에서 85가 `unmatched`로 잡혀 국평 답이 대부분 `matched: false`가 될 수 있다. T31 결과를 보고 면적 범위를 뺄지 정한다.
-- [ ] T22 R17 비용 계산 `src/eval/pricing.ts` (`costOf`) — 단가는 공식 가격표(claude-api 스킬 또는 문서)에서 Haiku 5.5·Sonnet 5.5 값을 옮기고 출처 날짜를 주석에 적는다. 끝 조건: 토큰 4종 → 비용 단위 테스트, 단가 없는 모델 → 오류 단위 테스트 통과, `./check.sh` 통과
+- [x] T22 R17 비용 계산 `src/eval/pricing.ts` (`costOf`) — 단가는 공식 가격표(claude-api 스킬 또는 문서)에서 Haiku 5.5·Sonnet 5.5 값을 옮기고 출처 날짜를 주석에 적는다. 끝 조건: 토큰 4종 → 비용 단위 테스트, 단가 없는 모델 → 오류 단위 테스트 통과, `./check.sh` 통과
 
 ## PR 2: feat/eval-runner — 평가 실행
 - [ ] T23 R13 `ChatService.ask(id, question, now?)` 날짜 주입 — 끝 조건: `now`를 넘기면 LLM에 간 system 날짜 블록이 그 날짜 / 넘기지 않으면 현재 날짜인 단위 테스트 통과, 기존 재생 e2e 그대로 통과, `./check.sh` 통과
