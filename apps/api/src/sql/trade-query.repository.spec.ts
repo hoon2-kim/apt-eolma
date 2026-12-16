@@ -1,0 +1,64 @@
+import { DatabaseError, type Pool } from 'pg';
+
+import { QueryDbUnavailableError, TradeQueryRepository } from './trade-query.repository';
+
+/** declare(SQL 실행) 단계에서 주어진 오류를 내는 가짜 풀. begin·rollback은 성공한다. */
+function poolFailingWith(error: Error): Pool {
+    const client = {
+        query: (text: string) =>
+            text.startsWith('declare') ? Promise.reject(error) : Promise.resolve({}),
+        release: () => undefined,
+    };
+
+    return { connect: () => Promise.resolve(client) } as unknown as Pool;
+}
+
+function databaseError(code: string, message: string): DatabaseError {
+    const error = new DatabaseError(message, 0, 'error');
+    error.code = code;
+
+    return error;
+}
+
+function socketError(code: string): Error {
+    return Object.assign(new Error(`read ${code}`), { code });
+}
+
+describe('TradeQueryRepository 오류 분류', () => {
+    // 연결이 끊겼거나 DB가 받을 수 없는 상태: SQL을 고쳐도 소용없어 503으로 끝낸다
+    it.each([
+        ['08006 연결 실패', databaseError('08006', 'connection failure')],
+        [
+            '57P01 관리자 종료',
+            databaseError('57P01', 'terminating connection due to administrator command'),
+        ],
+        [
+            '57P02 장애 종료',
+            databaseError(
+                '57P02',
+                'terminating connection because of crash of another server process',
+            ),
+        ],
+        ['57P03 시작 중', databaseError('57P03', 'the database system is starting up')],
+        ['ECONNRESET', socketError('ECONNRESET')],
+        ['연결 중간 종료', new Error('Connection terminated unexpectedly')],
+    ])('%s 은(는) QueryDbUnavailableError로 바꾼다', async (_name, error) => {
+        const repo = new TradeQueryRepository(poolFailingWith(error));
+
+        await expect(repo.run('select 1')).rejects.toBeInstanceOf(QueryDbUnavailableError);
+    });
+
+    // SQL·결과 문제: 오류 메시지를 LLM에 돌려줘 고치게 한다
+    it.each([
+        [
+            '57014 statement_timeout',
+            databaseError('57014', 'canceling statement due to statement timeout'),
+        ],
+        ['42703 없는 컬럼', databaseError('42703', 'column "x" does not exist')],
+        ['결과 변환 오류', new Error('bigint 값이 number 범위를 넘습니다: 9007199254740993')],
+    ])('%s 은(는) 그대로 던진다', async (_name, error) => {
+        const repo = new TradeQueryRepository(poolFailingWith(error));
+
+        await expect(repo.run('select 1')).rejects.toBe(error);
+    });
+});

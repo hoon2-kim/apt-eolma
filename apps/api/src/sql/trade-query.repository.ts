@@ -31,18 +31,58 @@ export class QueryDbUnavailableError extends Error {
 }
 
 /**
- * 오류가 SQL 탓인지 연결 탓인지 가른다.
- * DB가 SQL을 받아 거절한 오류(문법·권한·statement_timeout)는 pg의 DatabaseError로 오고 SQLSTATE 코드가 붙는다.
- * 그중 08 계열(connection exception)만 연결 문제다. 연결 거부(ECONNREFUSED)·연결 시간 초과·중간에 끊김
- * ("Connection terminated unexpectedly")은 DB 응답이 아니라 DatabaseError가 아니다.
+ * 연결 장애로 보는 SQLSTATE. 08 계열(connection exception)에 더해 서버가 연결을 끊거나 받지 못하는 57P0x:
+ *   57P01 관리자 종료(pg_terminate_backend·서버 재시작), 57P02 다른 프로세스 장애로 종료, 57P03 서버 시작 중.
+ * 같은 57 계열이라도 57014(statement_timeout·취소)는 SQL이 무거운 것이라 넣지 않는다(Claude가 SQL을 줄여야 함).
+ */
+const CONNECTION_SQLSTATES = new Set(['57P01', '57P02', '57P03']);
+
+/** DB 응답 없이 소켓 단계에서 나는 Node 오류 코드 */
+const SOCKET_ERROR_CODES = new Set([
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'EPIPE',
+    'EHOSTUNREACH',
+    'ENETUNREACH',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+]);
+
+/**
+ * node-postgres가 연결이 끊겼을 때 코드 없이 내는 오류 메시지.
+ * shortcut: pg가 이 경우 오류 코드를 주지 않아 메시지로 판별한다. pg 업그레이드로 문구가 바뀌면 SQL 오류로 분류되니 단위 테스트를 함께 본다.
+ */
+const PG_CONNECTION_MESSAGES = [
+    'Connection terminated',
+    'Client has encountered a connection error and is not queryable',
+];
+
+/**
+ * 오류가 연결 탓인지 가른다. 연결 탓이 확실할 때만 true이고, 나머지(SQL 오류, 결과 변환 오류 등)는 false다.
+ * 예) 문법·권한·statement_timeout은 DatabaseError(42xxx·57014) → false → LLM이 고친다
+ *     bigint가 number 범위를 넘어 INT8 파서가 던진 Error → false → LLM이 형변환 등으로 고칠 수 있다
+ *     ECONNRESET·"Connection terminated unexpectedly"·57P01 → true → 503
  * 이 판단을 바꾸면 SQL 오류에 503을 주거나(Claude가 고칠 기회를 잃음), 장애를 LLM에 돌려줘 헛된 재시도 비용이 든다.
+ * pool.connect() 실패는 여기를 거치지 않고 모두 연결 장애로 본다(connect()).
  */
 function isConnectionFailure(error: unknown): boolean {
     if (error instanceof DatabaseError) {
-        return error.code?.startsWith('08') ?? false;
+        const code = error.code ?? '';
+
+        return code.startsWith('08') || CONNECTION_SQLSTATES.has(code);
     }
 
-    return true;
+    if (!(error instanceof Error)) {
+        return false;
+    }
+
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code && SOCKET_ERROR_CODES.has(code)) {
+        return true;
+    }
+
+    return PG_CONNECTION_MESSAGES.some((message) => error.message.startsWith(message));
 }
 
 export class TradeQueryRepository {

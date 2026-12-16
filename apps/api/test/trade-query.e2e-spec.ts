@@ -5,7 +5,7 @@ import { AppModule } from '../src/app.module';
 import { LLM_CLIENT } from '../src/llm/llm.client';
 import { createDb } from '../src/db/database.module';
 import { migrateToLatest } from '../src/db/migrate';
-import { TradeQueryRepository } from '../src/sql/trade-query.repository';
+import { QueryDbUnavailableError, TradeQueryRepository } from '../src/sql/trade-query.repository';
 
 describe('TradeQueryRepository', () => {
     let readonlyPool: Pool;
@@ -63,6 +63,17 @@ describe('TradeQueryRepository', () => {
         await expect(repo.run('select no_such_column from apt_trade')).rejects.toThrow(
             /no_such_column/,
         );
+        await expect(repo.run('select 1 as one')).resolves.toEqual({
+            columns: ['one'],
+            rows: [{ one: 1 }],
+        });
+    });
+
+    it('number 범위를 넘는 bigint는 결과 변환 오류로 던지고(연결 장애가 아님) 다음 조회는 정상이다', async () => {
+        const overflow = repo.run('select 9007199254740993::bigint as n');
+
+        await expect(overflow).rejects.toThrow('number 범위를 넘습니다');
+        await expect(overflow).rejects.not.toBeInstanceOf(QueryDbUnavailableError);
         await expect(repo.run('select 1 as one')).resolves.toEqual({
             columns: ['one'],
             rows: [{ one: 1 }],
